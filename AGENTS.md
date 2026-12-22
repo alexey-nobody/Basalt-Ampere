@@ -79,9 +79,10 @@ streams and names no model in its core: per-model behaviour is a dialect in `ser
 
 ## 4. Commands and the gate
 
-Verified on 2026-12-22 on a CPU-only Linux x86-64 host (Python 3.14.9, uv 0.13.13, node 26.15.1, 4 vCPU). Lines
-marked **[needs toolchain]** require CMake 3.30+ / Ninja / CUDA 13 `nvcc` / GCC 13+ (or a GPU) and were not run on
-that host; their arguments come from `README.md:46-58`, `docs/building.md:118-131` and `release.yml:74`.
+Verified on 2026-12-22 on a CPU-only Linux x86-64 host (Python 3.14.9, uv 0.13.13, node 26.15.1, 4 vCPU; no CMake,
+Ninja or `nvcc` installed). Lines marked **[needs toolchain]** require CMake 3.24+ (3.30+ for `CMakePresets.json`,
+`docs/building.md:20-21`) / Ninja / CUDA 13 `nvcc` / GCC 13+ (or a GPU) and were not run on that host; their arguments
+come from `README.md:46-58`, `docs/building.md:118-131` and `release.yml:74`.
 
 ```sh
 uv sync --group test                            # .venv from uv.lock, plus pytest, pytest-xdist, safetensors
@@ -130,7 +131,7 @@ clearing one is welcome.
 | --- | --- | --- |
 | `bash tools/check_model_layering.sh` | 2 findings | `src/program/generate/adapter.cpp:74` (`arch->s == "qwen4exp"`), `src/prefill/moe_fp4_ada.cuh:558` (default widths 2560/640) |
 | `python3 tools/check_file_lines.py` | 1 problem | `tools/convert/convert.py` 1028 lines, limit 1000 |
-| `.venv/bin/python -m pytest tools --ignore=tools/test_community_sync.py -n auto --dist worksteal -q` | 5 failed, 3448 passed | `tools/test_community_gate.py::Workflows::*` (4) and `tools/test_llm_review.py::Client::test_ui_screenshot_workflow_guards_bot_comments` read YAML deleted in `134b43880` |
+| `.venv/bin/python -m pytest tools --ignore=tools/test_community_sync.py -n auto --dist worksteal -q` | 5 failed, 790 passed, 35 skipped | `tools/test_community_gate.py::Workflows::*` (4) and `tools/test_llm_review.py::Client::test_ui_screenshot_workflow_guards_bot_comments` read YAML deleted in `134b43880` |
 | `.venv/bin/python -m pytest tools/test_community_sync.py` | collection error | reads missing `.github/workflows/community-sync.yml` |
 | `node serve/tests/test_web_shell.cjs` | fails, rc 1 | UI renamed to "Basalt-Ada", the test expects "Basalt" |
 
@@ -179,7 +180,7 @@ checks print `ok`, the five node tests `ok` / `passed`.
 - **L7. Engine does the work, server serves:** tokenizing and per-request work are C++ (`src/program/tokenizer`, `src/program/serve`); `serve/` parses, routes, streams, names no model in its core and never repairs model output; per-model prompt/parse rules are a dialect in `serve/models/<arch>.py` behind `dialect_for`. Right: `serve/models/__init__.py:103-137`. Wrong: `if arch == "gemma4":` in `serve/server.py`.
 - **L8. Generated files are never hand-edited:** declare in `data/flags.toml`, run `python3 tools/flags/gen.py`, commit the outputs (`flag_table.inc`, `flag_defaults.hpp`, `flag_help.inc`, `bench_help.inc`, `basalt_config.schema.json`, docs rows); CMake compares the table's SHA-256 and `gen.py --check` checks the rest. Right: `data/flags.toml:1-7`. Wrong: editing `docs/configuration/basalt_config.schema.json` by hand.
 - **L9. Limits:** source ≤ 1000 lines (`tools/check_file_lines.py`; classify a new extension in `SOURCE`/`DATA`), docs ≤ 300 lines (`CONTRIBUTING.md:57`; 6 legacy violations, do not add more), vendored code keeps its upstream name and is listed in `VENDORED` and `THIRD_PARTY_LICENSES`. Wrong: a 1100-line `.cpp`.
-- **L10. One fast path, no shims, no dead code:** the winner replaces the old path; removed flags are gone (no alias, no fallback — the unknown-flag error is the message); new settings are flags or config keys in `data/flags.toml`, never a new env var (the `BASALT_*` A/B switches in `docs/configuration/diagnostics.md:206-219` are pre-existing, do not extend); defaults change only after a measured run on the hardware where they are picked (`CONTRIBUTING.md:12-16`). Wrong: `std::getenv("BASALT_NEW_KNOB")`.
+- **L10. One fast path, no shims, no dead code:** the winner replaces the old path; removed flags are gone (no alias, no fallback — the unknown-flag error is the message); new settings are flags or config keys in `data/flags.toml`, never a new env var (the `BASALT_*` A/B switches in `docs/configuration/diagnostics.md:206-216` are pre-existing, do not extend); defaults change only after a measured run on the hardware where they are picked (`CONTRIBUTING.md:12-16`). Wrong: `std::getenv("BASALT_NEW_KNOB")`.
 
 ### Errors, logs, config
 
