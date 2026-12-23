@@ -1,4 +1,4 @@
-﻿// src/prefill/fp4_dense_ada.cuh - Ada (sm_89) E2M1 quantizer and FP16 m16n8k16 GEMM/SwiGLU fallback.
+﻿// src/prefill/fp4_dense_ada.cuh - Ada / Ampere (sm_86+) E2M1 quantizer and FP16 m16n8k16 GEMM/SwiGLU fallback.
 #pragma once
 
 struct AdaParams {
@@ -15,11 +15,30 @@ struct AdaParams {
 };
 
 __device__ __forceinline__ uint32_t ada_su(const void* p) { return (uint32_t) __cvta_generic_to_shared(p); }
+/// one E4M3 byte as exact f16 bits (port: dunkman ampere-sm86; software fallback for sm_80/sm_86 without hardware FP8 cvt)
+__device__ __forceinline__ uint32_t ada_e4m3_byte_f16_sw(uint32_t b) {
+    const uint32_t s = (b & 0x80u) << 8;
+    const uint32_t a = b & 0x7Fu;
+    if (a == 0u) return s;
+    if (a == 0x7Fu) return s | 0x7e00u;  // E4M3 NaN -> f16 NaN
+    const uint32_t e = a >> 3, m = a & 7u;
+    if (e == 0u) {  // subnormal: m * 2^-9, exact in f16
+        const uint32_t p = 31u - __clz(m);
+        return s | ((6u + p) << 10) | ((m - (1u << p)) << (10 - p));
+    }
+    return s | ((e + 8u) << 10) | (m << 7);
+}
 __device__ __forceinline__ uint32_t ada_ue4m3_f16x2(uint32_t sb) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     uint32_t d;
     asm("{ .reg .b32 r, z; .reg .b16 t; prmt.b32 r, %1, 0, 0x4400; cvt.u16.u32 t, r; cvt.rn.f16x2.e4m3x2 %0, t;"
         " and.b32 %0, %0, 0x7FFF7FFF; mov.b32 z, 0; max.f16x2 %0, %0, z; }" : "=r"(d) : "r"(sb));
     return d;
+#else
+    // sm_86: no hardware FP8 cvt; the scale byte goes to both f16 lanes exactly
+    const uint32_t h = ada_e4m3_byte_f16_sw(sb & 0xffu);
+    return h | (h << 16);
+#endif
 }
 __device__ __forceinline__ void ada_decode_16_f16(uint2 codes, uint8_t sb, uint4& out0, uint4& out1) {
     static constexpr uint16_t kE2M1[16] = {

@@ -222,12 +222,23 @@ __device__ __forceinline__ void uq_mma(int (&d)[4], const uint32_t (&a)[4], uint
                  : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
+// port (dunkman ampere-sm86): the e4m3 mma needs sm_89; below it the fp8 hc kernels trap
 __device__ __forceinline__ void uq_mma(float (&d)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
     asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
                  "{%0,%1,%2,%3};\n"
                  : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
+#else
+__device__ __forceinline__ void uq_mma(float (&d)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
+    (void) d;
+    (void) a;
+    (void) b0;
+    (void) b1;
+    __trap();
+}
+#endif
 // The weight row staged as column g (0..31) of a block's tile: a warp's 16 columns are its two 8-column MMA tiles, and
 // tile db column c holds d = 4 (c / 2) + 2 db + c % 2, so the lane that owns columns 2 q, 2 q + 1 of both tiles holds
 // the four adjacent d = 4 q .. 4 q + 3.

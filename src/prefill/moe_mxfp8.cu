@@ -11,6 +11,7 @@
 #include <cstdlib>
 
 #include "basalt/log.hpp"
+#include "basalt/core/progress.hpp"
 
 namespace basalt::prefill::mxfp8 {
 namespace {
@@ -807,6 +808,16 @@ void run(const Product& p, void* stream) {
     (void) p; (void) stream;
     basalt::log::error("basalt", "prefill mxfp8 requires sm_120+ block-scaled MMA");
     std::exit(1);
+}
+// ampere-sm86 port: these two are referenced by moe_mmq.cu on every arch, so the sub-89
+// section has to define them too (error convention v0.10: core::end_engine, not std::exit)
+void quantize_rows(const float*, const int32_t*, int64_t, int64_t, int64_t, void*, void*) {
+    basalt::log::error("basalt", "prefill mxfp8 requires sm_120+ block-scaled MMA");
+    core::end_engine(1);
+}
+void swiglu_clamped_quantize(const float*, const float*, int64_t, int64_t, float, void*, void*) {
+    basalt::log::error("basalt", "prefill mxfp8 requires sm_120+ block-scaled MMA");
+    core::end_engine(1);
 }
 #endif  // BASALT_CUDA_CC >= 89
 

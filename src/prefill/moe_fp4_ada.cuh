@@ -1,4 +1,4 @@
-﻿// src/prefill/moe_fp4_ada.cuh - Ada (sm_89) NVFP4 MoE prefill fallback.
+﻿// src/prefill/moe_fp4_ada.cuh - Ada / Ampere (sm_86+) NVFP4 MoE prefill fallback.
 #pragma once
 
 #include "basalt/core/progress.hpp"
@@ -7,7 +7,7 @@
 
 namespace basalt::prefill::fp4 {
 namespace {
-// Ada Lovelace (sm_89): native mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 over in-place NVFP4 blobs.
+// Ada / Ampere (sm_86+): native mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 over in-place NVFP4 blobs.
 // Activations are stored row-major as FP16 (no FP4 double-term quantization); weights unpack E2M1 * UE4M3 directly
 // into FP16 pairs per 16-value sub-block in registers, matching NVFP4 precision with full FP32 accumulation.
 constexpr int kAdaBT = 128;          // 2 x kTileTokens (matches plan_blocks_kernel / max_blocks)
@@ -35,11 +35,30 @@ __device__ __forceinline__ uint32_t e2m1_f16_bits(uint32_t q) {
     return s | mag;
 }
 
+/// one E4M3 byte as exact f16 bits (port: dunkman ampere-sm86; software fallback for sm_80/sm_86 without hardware FP8 cvt)
+__device__ __forceinline__ uint32_t ue4m3_byte_f16_sw(uint32_t b) {
+    const uint32_t a = b & 0x7Fu;  // unsigned E4M3: the sign bit is never set; masked to match the hw path
+    if (a == 0u) return 0u;
+    if (a == 0x7Fu) return 0x7e00u;  // E4M3 NaN -> f16 NaN
+    const uint32_t e = a >> 3, m = a & 7u;
+    if (e == 0u) {  // subnormal: m * 2^-9, exact in f16
+        const uint32_t p = 31u - __clz(m);
+        return ((6u + p) << 10) | ((m - (1u << p)) << (10 - p));
+    }
+    return ((e + 8u) << 10) | (m << 7);
+}
+
 __device__ __forceinline__ uint32_t ue4m3_f16x2(uint32_t x) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     uint32_t d;
     asm("{ .reg .b32 r, z; .reg .b16 t; prmt.b32 r, %1, 0, 0x4400; cvt.u16.u32 t, r; cvt.rn.f16x2.e4m3x2 %0, t;"
         " and.b32 %0, %0, 0x7FFF7FFF; mov.b32 z, 0; max.f16x2 %0, %0, z; }" : "=r"(d) : "r"(x));
     return d;
+#else
+    // sm_86: no hardware FP8 cvt; the scale byte goes to both f16 lanes exactly (abs, as the hw path)
+    const uint32_t h = ue4m3_byte_f16_sw(x & 0xffu);
+    return h | (h << 16);
+#endif
 }
 
 __device__ __forceinline__ uint32_t hmul2_u(uint32_t a, uint32_t b) {
