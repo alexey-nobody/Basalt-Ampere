@@ -1,17 +1,26 @@
 # AGENTS.md
 
 Rules for any engineer, human or AI agent, working in this repository. `CONTRIBUTING.md` is the upstream rulebook and
-applies in full, with the scope corrections in §2. Every rule below was checked against the tree at `417b5c4bd`
-(December 2026) and names real files you can grep. Where this file and a doc disagree, this file, `README.md` and the
-build files (`CMakeLists.txt`, `cmake/`, `.github/workflows/release.yml`) are what the code actually does.
+applies in full, with the scope corrections in §2. Every rule below was checked against the tree at `b4d73a8e5`
+(merge of upstream Basalt-Ada v0.10.0-ada.2; December 2026) and names real files you can grep. Where this file and a
+doc disagree, this file, `README.md` and the build files (`CMakeLists.txt`, `cmake/`, `.github/workflows/release.yml`)
+are what the code actually does.
 
 ## 1. What this repository is
 
-**Basalt-Ada** is the NVIDIA Ada Lovelace (`sm_89`, RTX 40-series) fork of upstream Basalt v0.10.0: a local LLM
-inference engine with a C++20 / CUDA 13 core (`src/`, `include/`) and a Python stdlib server (`serve/`) exposing
-OpenAI- and Anthropic-compatible APIs and a web UI. Mixture-of-experts models can keep experts in system RAM or on
-peer cards; `-DPEER_AMPERE=ON` builds sm_86/sm_80 peer kernels and `-DPEER_ADA=ON` builds sm_89, both default OFF
-(`CMakeLists.txt:35-36`). Linux and Windows x64 are the shipped targets (`release.yml:39-42`, `Dockerfile:39`).
+This repository is a fork of Basalt with two different platforms in view:
+
+- **Inherited base — Basalt-Ada v0.10.0-ada.2 (`sm_89`, RTX 40-series).** The current code and docs are inherited
+  from it: a local LLM inference engine with a C++20 / CUDA 13 core (`src/`, `include/`) and a Python stdlib server
+  (`serve/`) exposing OpenAI- and Anthropic-compatible APIs and a web UI.
+- **Target platform of the fork — NVIDIA Ampere `sm_86`** (owner decision, 23.12.2026). `main` is the working branch
+  of the fork. The port has not landed yet, and the status is honest until it does: `cmake/target_arch.cmake` accepts
+  only `89|120|121`, so an `sm_86` build does not configure today; `89` is what the inherited base is built and
+  verified with meanwhile (§4).
+
+Mixture-of-experts models can keep experts in system RAM or on peer cards; `-DPEER_AMPERE=ON` builds sm_86/sm_80 peer
+kernels and `-DPEER_ADA=ON` builds sm_89, both default OFF (`CMakeLists.txt:35-36`). Linux and Windows x64 are the
+shipped targets (`release.yml:39-42`, `Dockerfile:39`).
 
 `include/basalt/` mirrors `src/`:
 
@@ -26,7 +35,7 @@ src/platform/ include/basalt/platform/   the only place with OS code (Linux and 
 include/basalt/ggml/ src/prefill/mmq/ src/vision/stb_image.h   vendored code (MIT, THIRD_PARTY_LICENSES)
 serve/api/ serve/engine/ serve/models/ serve/util/ serve/web/ serve/tests/
                                    server: HTTP surfaces, engine process, per-model dialects, UI, tests
-tests/<area>/                      C++ unit tests (240 *_test.cpp) and kernel parity checks (116 *_parity.cpp)
+tests/<area>/                      C++ unit tests (243 *_test.cpp) and kernel parity checks (116 *_parity.cpp)
 tools/                             converter, flag generator, check_* gates, quality suite, migrations
 data/flags.toml                    single source of truth for every flag and config key
 docs/ cmake/                       architecture/, models/, precision/, configuration/; CMake modules, presets
@@ -42,19 +51,24 @@ streams and names no model in its core: per-model behaviour is a dialect in `ser
 
 ## 2. Fork specifics: upstream text that is stale (do not follow it)
 
-- **Target GPU is Ada `sm_89`.** `CONTRIBUTING.md:3,7` and `docs/platforms.md:3-7` still say "Blackwell only
-  (sm_120/121)" — that is upstream scope. `README.md:3`, `release.yml:39,42,74`, `Dockerfile:39`,
-  `.coderabbit.yaml:23` and this fork's history are Ada: write sm_89 code, keep `-DPEER_*=ON` optional and off by
-  default, guard sm_90+ PTX/TMA/cluster/FP4-block-scaled instructions so an sm_89 build still compiles (a test that
-  needs such hardware exits 77, T4).
+- **The fork targets Ampere `sm_86`; Ada `sm_89` is the inherited base, not the target.** Do not write new code for
+  `sm_89` as a target and do not treat any Ada-only statement below as the fork's goal. What the inherited docs say
+  (base facts, kept honest until the docs epic rewrites them): `CONTRIBUTING.md:3,7` (merged from Basalt-Ada)
+  prescribes `sm_89` as the main-GPU target; `docs/platforms.md:3-7` still says "Blackwell only (sm_120/121)" —
+  that is upstream scope; `README.md:3`, `release.yml:39,42,74`, `Dockerfile:39` and `.coderabbit.yaml:23` describe
+  the Ada base. The inherited code guards sm_90+ PTX/TMA/cluster/FP4-block-scaled instructions so the base still
+  compiles (a test that needs such hardware exits 77, T4); keep `-DPEER_*=ON` optional and off by default —
+  `-DPEER_AMPERE=ON` builds sm_86/sm_80 peer kernels, `-DPEER_ADA=ON` builds sm_89 (`CMakeLists.txt:35-36`).
 - **`CMAKE_CUDA_ARCHITECTURES` defaults to 120 (x86-64) or 121 (Arm64)** (`cmake/target_arch.cmake:16-22`) and the
-  `release` preset (`cmake/presets/Linux.json`) does not set it: always pass `-DCMAKE_CUDA_ARCHITECTURES=89`
-  (`README.md:50`, `release.yml:74`), or you silently build sm_120 cubins.
+  `release` preset (`cmake/presets/Linux.json`) does not set it: always pass the architecture explicitly, or you
+  silently build sm_120 cubins. The fork's target is `86`, but until the port lands `cmake/target_arch.cmake` rejects
+  it (it accepts only `89|120|121`); today the inherited base is built and verified with `-DCMAKE_CUDA_ARCHITECTURES=89`
+  (`README.md:50`, `release.yml:74` describe the Ada base, not the fork target).
 - **No PR CI and no `make check`.** `.github/workflows/` has one file, `release.yml` (release archives only); the
   nine upstream PR/community workflows were removed in `134b43880`; no Makefile, no `scripts/`. The gate is the
-  command list in §4 — run it yourself; nothing else will. `CONTRIBUTING.md:8`, `data/flags.toml:6`,
-  `tools/flags/gen.py:4-5`, `docs/ci/*.md` still describe those removed workflows.
-- **History merges with merge commits**, not the rebase-and-merge this file used to ask for (510 merges, e.g.
+  command list in §4 — run it yourself; nothing else will. `CONTRIBUTING.md:69`,
+  `data/flags.toml:6`, `tools/flags/gen.py:4-5`, `docs/ci/*.md` still describe those removed workflows.
+- **History merges with merge commits**, not the rebase-and-merge this file used to ask for (511 merges, e.g.
   `Merge pull request #2655 from ...`, `Merge upstream Basalt v0.10.0 ...`). Rebase the branch on `main` before
   review (`.github/PULL_REQUEST_TEMPLATE.md:76`), then merge with a merge commit.
 - **Evidence rules stay** (`CONTRIBUTING.md:28-43`, `.github/PULL_REQUEST_TEMPLATE.md`): kernel, numerics and
@@ -79,7 +93,7 @@ streams and names no model in its core: per-model behaviour is a dialect in `ser
 
 ## 4. Commands and the gate
 
-Verified on 2026-12-22 on a CPU-only Linux x86-64 host (Python 3.14.9, uv 0.13.13, node 26.15.1, 4 vCPU; no CMake,
+Verified on 2026-12-23 on a CPU-only Linux x86-64 host (Python 3.14.9, uv 0.13.13, node 26.15.1, 4 vCPU; no CMake,
 Ninja or `nvcc` installed). Lines marked **[needs toolchain]** require CMake 3.24+ (3.30+ for `CMakePresets.json`,
 `docs/building.md:20-21`) / Ninja / CUDA 13 `nvcc` / GCC 13+ (or a GPU) and were not run on that host; their arguments
 come from `README.md:46-58`, `docs/building.md:118-131` and `release.yml:74`.
@@ -88,10 +102,13 @@ come from `README.md:46-58`, `docs/building.md:118-131` and `release.yml:74`.
 uv sync --group test                            # .venv from uv.lock, plus pytest, pytest-xdist, safetensors
 ```
 
-Build **[needs toolchain]** (tests: add `-DBUILD_TESTING=ON`; one model: `-DBASALT_MODELS=qwen4exp`):
+Build **[needs toolchain]** (tests: add `-DBUILD_TESTING=ON`; one model: `-DBASALT_MODELS=qwen4exp`). The fork's
+target architecture is `86` (Ampere `sm_86`); until the port lands `cmake/target_arch.cmake` does not accept it
+(only `89|120|121`) — to verify the inherited Ada base today, use `-DCMAKE_CUDA_ARCHITECTURES=89` (`README.md:50`,
+`release.yml:74`):
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=89 -DBASALT_MODELS=all
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 -DBASALT_MODELS=all
 cmake --build build                             # -> bin/basalt, bin/basalt-bench, bin/basalt-vision, ...
 ctest --test-dir build -L cpu -LE avx512 -j 4 --output-on-failure --timeout 300
 python3 tools/check_isa_isolation.py build      # AVX-512 only in its designated objects
@@ -124,19 +141,19 @@ for f in serve/tests/test_web_bench.cjs serve/tests/test_web_chat.cjs serve/test
          serve/tests/test_web_logs.cjs serve/tests/test_web_monitor.cjs; do node "$f"; done
 ```
 
-Then run the checks **known red on HEAD** (2026-12-22) whenever your change touches their area: add no new finding;
-clearing one is welcome.
+Then run the checks **known red on HEAD** (2026-12-23, re-verified on `b4d73a8e5`) whenever your change touches their
+area: add no new finding; clearing one is welcome.
 
 | Command | State on HEAD | Cause |
 | --- | --- | --- |
-| `bash tools/check_model_layering.sh` | 2 findings | `src/program/generate/adapter.cpp:74` (`arch->s == "qwen4exp"`), `src/prefill/moe_fp4_ada.cuh:558` (default widths 2560/640) |
-| `python3 tools/check_file_lines.py` | 1 problem | `tools/convert/convert.py` 1028 lines, limit 1000 |
-| `.venv/bin/python -m pytest tools --ignore=tools/test_community_sync.py -n auto --dist worksteal -q` | 5 failed, 790 passed, 35 skipped | `tools/test_community_gate.py::Workflows::*` (4) and `tools/test_llm_review.py::Client::test_ui_screenshot_workflow_guards_bot_comments` read YAML deleted in `134b43880` |
+| `bash tools/check_model_layering.sh` | 4 findings | `src/program/generate/adapter.cpp:74` (`arch->s == "qwen4exp"`), `src/prefill/moe_fp4_ada.cuh:558` (default widths 2560/640); new from upstream v0.10.0-ada.2: `include/basalt/kernels/zha.hpp:47` and generated `src/program/cli/flag_help.inc:23` name Inkling 2 in shared code |
+| `python3 tools/check_file_lines.py` | 1 problem | `tools/convert/convert.py` 1037 lines, limit 1000 |
+| `.venv/bin/python -m pytest tools --ignore=tools/test_community_sync.py -n auto --dist worksteal -q` | 5 failed, 796 passed, 35 skipped | `tools/test_community_gate.py::Workflows::*` (4) and `tools/test_llm_review.py::Client::test_ui_screenshot_workflow_guards_bot_comments` read YAML deleted in `134b43880` |
 | `.venv/bin/python -m pytest tools/test_community_sync.py` | collection error | reads missing `.github/workflows/community-sync.yml` |
 | `node serve/tests/test_web_shell.cjs` | fails, rc 1 | UI renamed to "Basalt-Ada", the test expects "Basalt" |
 
-Measured green results: `pytest serve/tests ...` 2658 passed, 21 skipped, 4 min 10 s; convert 607 tests OK
-(7 skipped), 65 s; migrations 18 OK; `check_benchmarks.py` prints `docs/community: ok, 542 runs`; the three shell
+Measured green results on `b4d73a8e5`: `pytest serve/tests ...` 2659 passed, 21 skipped, 5 min 4 s; convert 613 tests
+OK (7 skipped); migrations 18 OK; `check_benchmarks.py` prints `docs/community: ok, 542 runs`; the three shell
 checks print `ok`, the five node tests `ok` / `passed`.
 
 ## 5. Code rules
@@ -233,5 +250,5 @@ checks print `ok`, the five node tests `ok` / `passed`.
 | `@pytest.fixture` | a helper in `serve/tests/support.py` or `setUp` | review (0 fixtures in tree) |
 | `open(path, "w")` on live state | temp file in the same dir + `os.replace` | review |
 | `if (!gpu) return 0;` in a test | `return 77;` through `run_suite()` | `ctest`, `.coderabbit.yaml:45` |
-| omitting `-DCMAKE_CUDA_ARCHITECTURES=89` | pass it explicitly; the default is 120 | `cmake/target_arch.cmake:16-22` |
+| omitting `-DCMAKE_CUDA_ARCHITECTURES` | pass it explicitly — the fork target is `86` (until the port lands `cmake/target_arch.cmake` rejects it; `89` verifies the inherited base); the default is 120 | `cmake/target_arch.cmake:16-22` |
 | a compatibility alias for a removed flag | delete the old path; the unknown-flag error is the message | `CONTRIBUTING.md:13` |
