@@ -1,7 +1,7 @@
 // include/basalt/kernels/fp8_ampere/gr_up_mix.cuh - the sm_86 (Ampere) hyper-connection up product and mix.
 //
 // Port of jRodCt/Basalt-Ampere PR #3 (ampere-prefill-fix, include/basalt/kernels/fp8_ampere/gr_up_mix.cuh),
-// adapted to the v0.10.0-ada.2 base: the operand types follow the qwen4exp prefill hc_fp8 path unchanged
+// adapted to the v0.10.0-ada.2 base: the operand types follow the model's hc_fp8 prefill path unchanged
 // (BF16 row scales ws, BF16 residual rows R, FP32 w_norm) and the tile constants carry the repo's
 // `inline constexpr` form.
 //
