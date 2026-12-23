@@ -25,6 +25,13 @@
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/q8_1_finite.hpp"
 
+// the sm_86 hyper-connection mix's tiled kernel (port of jRodCt PR #3, adapted to v0.10): included here,
+// outside the namespaces below, because it opens its own (basalt::kernels::fp8_ampere) while the .inc that
+// calls it lives in a shape namespace under basalt::prefill
+#if BASALT_CUDA_CC < 89
+#include "basalt/kernels/fp8_ampere/gr_up_mix.cuh"
+#endif
+
 namespace basalt::prefill {
 using models::qwen4exp::kFlash;
 using models::qwen4exp::kMoe;

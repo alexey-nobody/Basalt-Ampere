@@ -1,7 +1,6 @@
 // src/kernels/cuda/fp8_gemm.cu - see include/basalt/kernels/fp8_gemm.hpp.  NInfer's row-scaled A8 TMA GEMM and its
 // activation quantizer (ninfer src/ops/linear/kernels/fp8/fp8_a8.cu, fp8_a8_tma_mma.cuh; Apache-2.0).
 #include "basalt/log.hpp"
-#include "basalt/core/progress.hpp"
 #include "basalt/kernels/fp8_gemm.hpp"
 #include "basalt/kernels/fp8_tma/fp8_gemm.cuh"
 
@@ -338,6 +337,25 @@ void launch_ada_gemm(const Fp8A8Gemm& g, void* y, cudaStream_t s, const float* b
 #endif  // BASALT_CUDA_CC >= 120 / 89
 }  // namespace
 
+#if BASALT_CUDA_CC < 89
+// port (jRodCt PR #3, jRodCt/Basalt-Ampere ampere-prefill-fix), adapted to v0.10: the sm_86 tiled fallback for
+// the row-scaled E4M3 W8A8 product - sm_86 has no FP8 tensor cores, so the host entry points below dispatch to
+// the software-converted kernel instead of refusing the pack (the v0.10 stubs logged "fp8_a8_gemm requires
+// sm_89 or higher" and stopped the engine).  The kernels live in include/basalt/kernels/fp8_ampere/fp8_gemm.cuh.
+#include "basalt/kernels/fp8_ampere/fp8_gemm.cuh"
+
+namespace {
+using basalt::kernels::fp8_ampere::launch_ampere_fp8_gemm_tiled;
+
+template <int Mode>
+void launch_ampere_fp8_gemm(const Fp8A8Gemm& g, void* out, void* stream, const float* beta = nullptr,
+                            const float* routed = nullptr) {
+    launch_ampere_fp8_gemm_tiled<Mode>(g, out, stream, beta, routed);
+    FP8_TMA_CUDA_CHECK(cudaGetLastError());
+}
+}  // namespace
+#endif
+
 void fp8_a8_quantize_bf16(const std::uint16_t* x, int k, int tokens, std::uint8_t* codes, float* scales, void* stream) {
     fp8_a8_quantize_kernel<__nv_bfloat16, 256><<<tokens, 256, 0, (cudaStream_t) stream>>>(
         reinterpret_cast<const __nv_bfloat16*>(x), k, codes, scales);
@@ -351,15 +369,12 @@ void fp8_a8_quantize_f32(const float* x, int k, int tokens, std::uint8_t* codes,
 
 void fp8_a8_gemm_bf16(const Fp8A8Gemm& g, std::uint16_t* y, void* stream) {
     check(g);
-    // host dispatch stubs: port (dunkman ampere-sm86); error via core::end_engine, the v0.10 convention
 #if BASALT_CUDA_CC >= 120
     gemm(g, LinearBf16Output{reinterpret_cast<__nv_bfloat16*>(y), g.rows}, (cudaStream_t) stream);
 #elif BASALT_CUDA_CC >= 89
     launch_ada_gemm<AdaFp8Mode::BF16>(g, y, (cudaStream_t) stream);
 #else
-    (void) g; (void) y; (void) stream;
-    basalt::log::error("basalt", "fp8_a8_gemm requires sm_89 or higher");
-    core::end_engine(1);
+    launch_ampere_fp8_gemm<0>(g, y, stream);
 #endif
 }
 
@@ -370,9 +385,7 @@ void fp8_a8_gemm_f32(const Fp8A8Gemm& g, float* y, void* stream) {
 #elif BASALT_CUDA_CC >= 89
     launch_ada_gemm<AdaFp8Mode::F32>(g, y, (cudaStream_t) stream);
 #else
-    (void) g; (void) y; (void) stream;
-    basalt::log::error("basalt", "fp8_a8_gemm requires sm_89 or higher");
-    core::end_engine(1);
+    launch_ampere_fp8_gemm<1>(g, y, stream);
 #endif
 }
 
@@ -402,9 +415,7 @@ void fp8_a8_swiglu_bf16(const Fp8A8Gemm& g, std::uint16_t* y, void* stream_) {
 #elif BASALT_CUDA_CC >= 89
     launch_ada_gemm<AdaFp8Mode::SwiGlu>(g, y, (cudaStream_t) stream_);
 #else
-    (void) g; (void) y; (void) stream_;
-    basalt::log::error("basalt", "fp8_a8_gemm requires sm_89 or higher");
-    core::end_engine(1);
+    launch_ampere_fp8_gemm<2>(g, y, stream_);
 #endif
 }
 
@@ -427,9 +438,7 @@ void fp8_a8_shared_down_f32(const Fp8A8Gemm& g, const float* beta, const float* 
 #elif BASALT_CUDA_CC >= 89
     launch_ada_gemm<AdaFp8Mode::SharedDown>(g, y, (cudaStream_t) stream_, beta, routed);
 #else
-    (void) g; (void) y; (void) stream_; (void) beta; (void) routed;
-    basalt::log::error("basalt", "fp8_a8_gemm requires sm_89 or higher");
-    core::end_engine(1);
+    launch_ampere_fp8_gemm<3>(g, y, stream_, beta, routed);
 #endif
 }
 

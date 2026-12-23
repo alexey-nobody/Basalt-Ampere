@@ -104,7 +104,23 @@ void gr_up_mix_q(const float* lo, int8_t* lq, float* ls, const int8_t* wq, const
 void gr_up_mix_f8(const float* lo, uint8_t* lq, float* ls, const uint8_t* wq, const uint16_t* ws, const uint16_t* R,
                   const float* rs, const float* w_norm, float* mixed, uint16_t* mixed16, uint16_t* mixed_h, int64_t T,
                   void* stream) {
+#if BASALT_CUDA_CC >= 89
     gr_up_mix_q_t<true>(lo, (int8_t*) lq, ls, (const int8_t*) wq, ws, R, rs, w_norm, mixed, mixed16, mixed_h, T, stream);
+#else
+    // port (jRodCt PR #3, jRodCt/Basalt-Ampere ampere-prefill-fix), adapted to v0.10: sm_86 has no FP8 tensor
+    // cores, so the F8 up product (gr_up_mix_q_kernel's e4m3 mma, guarded >= 890 in kernels_body_hc.inc) does
+    // not run here; the tiled kernel converts every E4M3 code in software and stages the weight tile once per
+    // block.  The quantization step is gr_up_mix_q_t's own first kernel, unchanged; the mix kernel and the
+    // GEMV reference it replaces live in include/basalt/kernels/fp8_ampere/gr_up_mix.cuh (included at the top
+    // of kernels.cu, outside the namespace: it opens its own).
+    if (T <= 0) return;
+    const cudaStream_t s = (cudaStream_t) stream;
+    gr_silu_q_kernel<true><<<(unsigned) ((T + 7) / 8), 256, 0, s>>>(lo, (int8_t*) lq, ls, T);
+    check("gr_silu_q_f8_ampere");
+    basalt::kernels::fp8_ampere::launch_gr_up_mix_f8_ampere_tiled<N, HC, LR, D>(lq, ls, wq, ws, R, rs, w_norm, mixed,
+                                                                                mixed16, mixed_h, T, s);
+    check("gr_up_mix_f8_ampere");
+#endif
 }
 template <bool F8>
 void hc_read_t(uint16_t* R, const uint16_t* bo, float* inj, const float* w_norm, const uint16_t* w_inj, float eps, float* rs,
