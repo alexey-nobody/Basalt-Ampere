@@ -16,7 +16,7 @@ enum class Route {
     Encoded,        // the dispatch's encoded route: down_small a programmatic dependent of the combine
     EncodedPlain,   // down_small a plain launch after the combine
     Fast,           // sm_86: the fast route (hc_down_fast_sm86) at up to kStreamColumns tokens, the encoded route
-                    // beyond; the stream route's fused kernel above sm_86
+                    // beyond; above sm_86 there is no fast route and the encoded route takes every window
 };
 
 /// The read with hc_fp8_mix_read's arguments on `route` (a.xq is not written); false when w_down or w_up has no copy.

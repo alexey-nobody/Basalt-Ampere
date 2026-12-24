@@ -486,10 +486,11 @@ bool stream_kernel(const HcFusedArgs& a, bool up, void* stream_) {
 
 // The read's kernels alone on scratch slot 0, plain launches, for the microbench: `up` false runs everything before
 // the up product (the stream route's fused combine+down+SiLU kernel, or the fast/encoded routes' combine, down
-// product and finish), `up` true the up product alone over what an earlier call left in slot 0.  `Route::Fast` is the
-// sm_86 fast route at a window of at most kStreamColumns tokens, the stream route's fused kernel elsewhere; the
-// stream route needs a window it can hold.  False when w_down or w_up has no copy, or (kernel-level timings only)
-// above sm_86, where the up product is not a single kernel this bench can time alone.
+// product and finish), `up` true the up product alone over what an earlier call left in slot 0.  `Route::Fast` times
+// the sm_86 fast route's down at a window of at most kStreamColumns tokens and the encoded route's tiled down beyond
+// it (the fast route does not extend past it); the stream route needs a window it can hold.  False when w_down or
+// w_up has no copy, the stream route a window beyond kStreamKernelColumns, or (kernel-level timings only) above
+// sm_86, where the up product is not a single kernel this bench can time alone.
 bool route_kernel(const HcFusedArgs& a, Route route, bool up, void* stream_) {
     const cudaStream_t stream = (cudaStream_t) stream_;
     Read r{};
