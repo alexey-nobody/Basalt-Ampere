@@ -10,12 +10,15 @@
 //   whole    one read per route: the dispatch (hc_fp8_mix_read), the fast route (Route::Fast, T <= 2; the encoded
 //            route above sm_86), the encoded route (Route::Encoded) and the legacy stream route (Route::Stream,
 //            T <= 2).
-//   kernels  the routes' kernels alone on scratch slot 0 (hc_fp8_mix_internal::route_kernel), T <= 2: the down half
-//            (combine + down product + finish; the stream route's fused combine+down+SiLU kernel) and the up product
-//            alone.  Above sm_86 the up product is not a single kernel, so those rows report n/a there.
-//   checksums  FNV-1a of mixed / R_out / inject_out per row, and at T <= 2 the bitwise fast-vs-encoded,
-//            dispatch-vs-fast and stream-vs-encoded comparisons (the routes' bits are equal by construction; a DIFF
-//            here is a bench-visible bug - full correctness is hc_fp8_mix_ref_parity's job).
+//   kernels  the routes' kernels alone on scratch slot 0 (hc_fp8_mix_internal::route_kernel), every window: the down
+//            half (combine + down product + finish; the stream route's fused combine+down+SiLU kernel) and the up
+//            product alone.  The stream and fast routes take a window of at most kStreamKernelColumns tokens, so
+//            their rows report n/a above that; above sm_86 the up product is not a single kernel, so those rows
+//            report n/a there.
+//   checksums  FNV-1a of mixed / R_out / inject_out per row, and the bitwise route comparisons: dispatch-vs-encoded
+//            at every window, dispatch-vs-fast, fast-vs-encoded and stream-vs-encoded at T <= 2 (the routes' bits
+//            are equal by construction; a DIFF here is a bench-visible bug - full correctness is
+//            hc_fp8_mix_ref_parity's job).
 // a.xq is not measured (null): the bench covers the hc_fp8_mix kernels, not the q8_1 rows.  Exit 77 without an
 // sm_86+ device (the repo's GPU-test convention), 1 on a refused read, a CUDA error or a checksum mismatch.
 
@@ -249,16 +252,22 @@ void bench(const Dev& d, int reps, int cold, const std::vector<int>& windows, cu
         }
     }
     std::printf("\n== the routes' kernels alone (scratch slot 0), us per launch: down = combine + down product + "
-                "finish (the stream route's fused combine+down+SiLU kernel), up = the up product alone; T <= 2, "
-                "sm_86 ==\n");
+                "finish (the stream route's fused combine+down+SiLU kernel), up = the up product alone; the stream and "
+                "fast routes take a window of at most %d tokens, the encoded route every window ==\n",
+                kStreamKernelColumns);
     std::printf("  T  route       down-hot  up-hot   down-cold  up-cold\n");
-    for (int T = 1; T <= kStreamKernelColumns; ++T) {
+    for (int T : windows) {
         struct Row {
             const char* name;
             hi::Route route;
         };
         const Row rows[3] = {{"stream", hi::Route::Stream}, {"fast", hi::Route::Fast}, {"encoded", hi::Route::Encoded}};
         for (const Row& row : rows) {
+            // the stream route's kernels and the fast route take a window of at most kStreamKernelColumns tokens
+            if (row.route != hi::Route::Encoded && T > kStreamKernelColumns) {
+                std::printf("  %d  %-9s       n/a      n/a        n/a      n/a\n", T, row.name);
+                continue;
+            }
             double v[2][2];   // [cold][down, up]
             bool ok = true;
             for (int k = 0; k < 2 && ok; ++k) {
@@ -289,22 +298,33 @@ void bench(const Dev& d, int reps, int cold, const std::vector<int>& windows, cu
     }
 }
 
-// The bitwise checksums at T <= 2: the routes' bits are equal by construction; a DIFF is a bench-visible bug.
-int checksums(const Dev& d, cudaStream_t st) {
-    std::printf("\n== checksums (mode parts, inject on, T <= 2): the routes bitwise against each other, and FNV-1a "
+// The bitwise checksums: the routes' bits are equal by construction; a DIFF is a bench-visible bug.  Every window
+// compares the dispatch against the encoded route (the dispatch's wide-window path is the encoded route's); at
+// T <= 2 the stream and fast routes run too, so all four routes are compared there.
+int checksums(const Dev& d, const std::vector<int>& windows, cudaStream_t st) {
+    std::printf("\n== checksums (mode parts, inject on): the routes bitwise against each other, and FNV-1a "
                 "of the dispatch's outputs ==\n");
-    std::printf("  T  dispatch-vs-fast  fast-vs-encoded  stream-vs-encoded  mixed         R_out         inject\n");
+    std::printf("  T  dispatch-vs-enc  dispatch-vs-fast  fast-vs-encoded  stream-vs-encoded  mixed         R_out         "
+                "inject\n");
     int fails = 0;
-    for (int T = 1; T <= kStreamKernelColumns; ++T) {
+    for (int T : windows) {
+        const bool wide = T > kStreamColumns;   // only the dispatch and the encoded route take a wider window
         const Out disp = run_read(d, T, 0, 0, st);
-        const Out fast = run_read(d, T, 3, 0, st);
         const Out enc = run_read(d, T, 2, 0, st);
-        const Out strm = run_read(d, T, 1, 0, st);
-        const bool a = bitwise(disp, fast), b = bitwise(fast, enc), c = bitwise(strm, enc);
-        if (!a || !b || !c) ++fails;
-        std::printf("  %d  %-16s  %-15s  %-16s  0x%016llx  0x%016llx  0x%016llx\n", T, a ? "OK" : "DIFF",
-                    b ? "OK" : "DIFF", c ? "OK" : "DIFF", (unsigned long long) fnv1a(disp.mixed.data(),
-                    disp.mixed.size() * 4),
+        const bool de = bitwise(disp, enc);
+        bool da = true, fe = true, se = true;
+        if (!wide) {
+            const Out fast = run_read(d, T, 3, 0, st);
+            const Out strm = run_read(d, T, 1, 0, st);
+            da = bitwise(disp, fast);
+            fe = bitwise(fast, enc);
+            se = bitwise(strm, enc);
+        }
+        if (!de || (wide ? false : !da || !fe || !se)) ++fails;
+        std::printf("  %d  %-16s  %-17s  %-16s  %-17s  0x%016llx  0x%016llx  0x%016llx\n", T, de ? "OK" : "DIFF",
+                    wide ? "n/a" : da ? "OK" : "DIFF", wide ? "n/a" : fe ? "OK" : "DIFF",
+                    wide ? "n/a" : se ? "OK" : "DIFF",
+                    (unsigned long long) fnv1a(disp.mixed.data(), disp.mixed.size() * 4),
                     (unsigned long long) fnv1a(disp.Rout.data(), disp.Rout.size() * 4),
                     (unsigned long long) fnv1a(disp.inject.data(), disp.inject.size() * 4));
     }
@@ -393,7 +413,7 @@ int main_(int argc, char** argv) {
     for (int T : windows) std::printf(" %d", T);
     std::printf(", mode parts, inject on, q8_1 off\n");
     bench(d, reps, cold, windows, st);
-    const int fails = checksums(d, st);
+    const int fails = checksums(d, windows, st);
     CK(cudaStreamDestroy(st));
     std::printf("hc_fp8_mix_microbench: %s (%d checksum failures)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;
