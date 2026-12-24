@@ -8,6 +8,10 @@
 #include "basalt/kernels/fp8_tma/fp8_gemm.cuh"
 #include "basalt/kernels/pdl.hpp"
 
+#if BASALT_CUDA_CC < 89
+#include "hc_fp8_mix_ampere.cuh"
+#endif
+
 namespace basalt::kernels {
 namespace {
 
@@ -149,6 +153,13 @@ __global__ __launch_bounds__(1024, 1) void combine_stream_down(Inputs o, const s
     __syncthreads();
     const int g = lane / 4, q = lane % 4;
     float c[4]{};
+#if BASALT_CUDA_CC < 89
+    // sm_86: no FP8 tensor cores - the segment's product is stream_down_dot (hc_fp8_mix_ampere.cuh), an ascending-k
+    // chain of FP16 MMAs over the same staged codes and weights, in the order the encoded route's down kernel runs.
+    if (warp < Parts)
+        stream_down_dot<Columns, Rows, kDownSteps, kDownSegmentK, G::kTotal>(
+            c, weights + (std::size_t) warp * kDownSteps * Rows * 32, codes + (std::size_t) warp * kDownSegmentK, g, q);
+#else
     if (warp < Parts) {
 #pragma unroll
         for (int j = 0; j < kDownSteps; ++j) {
@@ -163,6 +174,7 @@ __global__ __launch_bounds__(1024, 1) void combine_stream_down(Inputs o, const s
                          *reinterpret_cast<const unsigned*>(wf + 16 + 4 * q));
         }
     }
+#endif
     __syncthreads();   // the weights are read: their space takes the partials [part][Columns][Rows]
     float* partial = reinterpret_cast<float*>(stream_storage);
     if (warp < Parts && g < Columns) {

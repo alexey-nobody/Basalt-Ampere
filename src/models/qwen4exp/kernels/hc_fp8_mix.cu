@@ -41,6 +41,10 @@
 #include "hc_fp8_mix_up.cuh"
 #include "hc_fp8_mix_stream.cuh"
 
+#if BASALT_CUDA_CC < 89
+#include "hc_fp8_mix_ampere.cuh"
+#endif
+
 namespace basalt::kernels {
 namespace {
 
@@ -161,13 +165,28 @@ void launch_stream_up(const Read& r, Mode mode, Scratch s, cudaStream_t stream, 
     const int m = r.in.columns;
     const bool stage = stream_stages(r, mode);
     const float* values = s.partials;
+    const UpOutput output{s.normalized, r.mixed, m};
+    const float* staged = stage ? s.staged : nullptr;
+#if BASALT_CUDA_CC < 89
+    // sm_86: no FP8 tensor cores - hc_up_tiled_ampere_kernel (hc_fp8_mix_ampere.cuh) quantizes the rank vector and
+    // runs the product as FP16 MMA chains; the same kernel serves every width and route, so the bits hold.
+    constexpr auto kernel = hc_up_tiled_ampere_kernel<true, 1>;
+    const dim3 grid(G::kTotal / kUpAmpereRows, div_up(m, kUpAmpereTokens));
+    if (plain)
+        kernel<<<grid, kUpAmpereThreads, 0, stream>>>((const std::uint8_t*) nullptr, (const float*) nullptr,
+                                                       r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output,
+                                                       values, staged, r.in.R_out);
+    else
+        FP8_TMA_CUDA_CHECK(launch_dependent(
+            {grid, dim3(kUpAmpereThreads), std::size_t(0), stream}, kernel, (const std::uint8_t*) nullptr,
+            (const float*) nullptr, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output, values, staged,
+            r.in.R_out));
+#else
     using Sg = Segment<16, 16>;
     using S = GroupedUpSchedule<Sg, 16>;
     constexpr auto kernel = grouped_up_kernel<Sg, 16, true>;
     const int bytes = prepare_shared<S::kSharedBytes, kernel>();
     const dim3 grid(G::kTotal / S::kBlockRows);
-    const UpOutput output{s.normalized, r.mixed, m};
-    const float* staged = stage ? s.staged : nullptr;
     if (plain)
         kernel<<<grid, S::kThreads, bytes, stream>>>((const std::uint8_t*) nullptr, (const float*) nullptr, r.up.codes,
                                                      reinterpret_cast<const Bf*>(r.up.scales), output, values, staged,
@@ -176,6 +195,7 @@ void launch_stream_up(const Read& r, Mode mode, Scratch s, cudaStream_t stream, 
         FP8_TMA_CUDA_CHECK(launch_dependent({grid, dim3(S::kThreads), std::size_t(bytes), stream}, kernel,
                                             (const std::uint8_t*) nullptr, (const float*) nullptr, r.up.codes,
                                             reinterpret_cast<const Bf*>(r.up.scales), output, values, staged, r.in.R_out));
+#endif
     FP8_TMA_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -189,6 +209,15 @@ void launch_stream(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
 template <class Sg, int T, int Stages, bool Inject>
 void launch_encoded_segments(const Read& r, Scratch s, cudaStream_t stream, bool dependent) {
     const int m = r.in.columns;
+#if BASALT_CUDA_CC < 89
+    // sm_86: no FP8 tensor cores and no TMA - hc_down_tiled_ampere_kernel (hc_fp8_mix_ampere.cuh) takes the segment's
+    // product: FP16 tiles converted once per chunk, contracted as ascending-k MMA chains in the order the stream
+    // route's dot runs, so the partials' bits are the two routes' common bits.
+    (void) dependent;
+    hc_down_tiled_ampere_kernel<<<dim3(Sg::kSegmentPartitions * (G::kRank / kDownAmpereRows),
+                                       div_up(m, kDownAmpereTokens)),
+                                  kDownAmpereThreads, 0, stream>>>(s.codes, r.down.codes, s.partials, m);
+#else
     using D = SmallDownSchedule<Sg, T, Stages>;
     constexpr auto kernel = down_small<Sg, T, Stages>;
     const int bytes = prepare_shared<D::kSharedBytes, kernel, true>();
@@ -203,6 +232,7 @@ void launch_encoded_segments(const Read& r, Scratch s, cudaStream_t stream, bool
 #else
     (void) dependent;
     kernel<<<grid, D::kThreads, bytes, stream>>>(s.codes, r.down.codes, s.partials, m);
+#endif
 #endif
     FP8_TMA_CUDA_CHECK(cudaGetLastError());
     // The reduction consumes only partials and controls: its output replaces down's codes.
@@ -235,6 +265,35 @@ void launch_encoded(const Read& r, Mode mode, Scratch s, cudaStream_t stream, bo
     const std::uint8_t* ucodes = s.codes;
     const float* uscales = s.controls + controls;
     const UpOutput output{s.normalized, r.mixed, m};
+#if BASALT_CUDA_CC < 89
+    // sm_86: no FP8 tensor cores - hc_up_tiled_ampere_kernel<false, Chunks> (hc_fp8_mix_ampere.cuh) takes the product
+    // with weight-cached chunks of 16 tokens, grouped_up_wide_kernel's structure; one kernel for every width, so a
+    // token's bits do not depend on its window.
+    if (m <= 80) {
+        constexpr auto kernel = hc_up_tiled_ampere_kernel<false, 1>;
+        FP8_TMA_CUDA_CHECK(launch_dependent(
+            {dim3(G::kTotal / kUpAmpereRows, (unsigned) div_up(m, kUpAmpereTokens)), dim3(kUpAmpereThreads),
+             std::size_t(0), stream},
+            kernel, ucodes, uscales, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output,
+            (const float*) nullptr, (const float*) nullptr, (float*) nullptr));
+    } else if (m <= 160) {
+        constexpr int kChunks = 2;
+        constexpr auto kernel = hc_up_tiled_ampere_kernel<false, kChunks>;
+        FP8_TMA_CUDA_CHECK(launch_dependent(
+            {dim3(G::kTotal / kUpAmpereRows, (unsigned) div_up(m, kUpAmpereTokens * kChunks)), dim3(kUpAmpereThreads),
+             std::size_t(0), stream},
+            kernel, ucodes, uscales, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output,
+            (const float*) nullptr, (const float*) nullptr, (float*) nullptr));
+    } else {
+        constexpr int kChunks = 4;
+        constexpr auto kernel = hc_up_tiled_ampere_kernel<false, kChunks>;
+        FP8_TMA_CUDA_CHECK(launch_dependent(
+            {dim3(G::kTotal / kUpAmpereRows, (unsigned) div_up(m, kUpAmpereTokens * kChunks)), dim3(kUpAmpereThreads),
+             std::size_t(0), stream},
+            kernel, ucodes, uscales, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output,
+            (const float*) nullptr, (const float*) nullptr, (float*) nullptr));
+    }
+#else
     // the up product in tiles of 16 columns (or 4x16 weight-cached for m > 16), for every window width the same bits a column
     using Sg = Segment<16, 16>;
     using S = GroupedUpSchedule<Sg, 16>;
@@ -258,6 +317,7 @@ void launch_encoded(const Read& r, Mode mode, Scratch s, cudaStream_t stream, bo
                                              0, stream},
                                             kernel, ucodes, uscales, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output));
     }
+#endif
 }
 
 // The read's copies and inputs (false: w_down or w_up has no copy); an invalid read aborts.
