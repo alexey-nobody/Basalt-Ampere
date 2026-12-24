@@ -204,6 +204,88 @@ void launch_stream(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
     launch_stream_up(r, mode, s, stream, false);
 }
 
+// sm_86 only (hc_fp8_mix.cu's head): the fast route of a window of at most kStreamColumns tokens - the encoded
+// route's kernels with hc_down_fast_sm86 taking the down product, the stream route's bits at a shape suited to one
+// or two tokens.  The combine, the finish and the up are the encoded route's own kernels, so a token's bits are the
+// encoded route's at every width.
+#if BASALT_CUDA_CC < 89
+using FastSg = Segment<16, 16>;
+
+// The fast route's down half: combine_stream_encode (once per stream), hc_down_fast_sm86, finish_small_down - slot
+// `s` holds the quantized rank vector (codes and scales) afterwards, as the encoded route's down half leaves it.
+void launch_fast_down(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
+    const int m = r.in.columns;
+    with_mode(mode, [&]<Mode M>() {
+        const auto submit = [&]<int Columns, bool Inject>() {
+            launch_pdl(combine_stream_encode<FastSg, M, Inject>, dim3(m * G::kStreams), dim3(256), 0, stream, r.in,
+                       r.inject, s.codes, s.controls, s.normalized);
+            FP8_TMA_CUDA_CHECK(cudaGetLastError());
+            hc_down_fast_sm86<Columns><<<dim3(FastSg::kSegmentPartitions * (G::kRank / kFastDownRows)),
+                                         kFastDownThreads, 0, stream>>>(s.codes, r.down.codes, s.partials);
+            FP8_TMA_CUDA_CHECK(cudaGetLastError());
+            // The reduction consumes only partials and controls: its output replaces down's codes.
+            const int controls = down_control_elements<FastSg>(m, Inject);
+            FP8_TMA_CUDA_CHECK(launch_dependent(
+                {dim3(G::kRank / FastSg::kUpGroup, m), dim3(FastSg::kUpGroup), 0, stream},
+                finish_small_down<FastSg, Inject, 16>, (const float*) s.partials,
+                reinterpret_cast<const Bf*>(r.down.scales), (const float*) s.controls, s.codes, s.controls + controls,
+                r.inject_out, m));
+        };
+        if (m == 1) {
+            if (r.inject != nullptr) submit.template operator()<1, true>();
+            else submit.template operator()<1, false>();
+        } else {
+            if (r.inject != nullptr) submit.template operator()<2, true>();
+            else submit.template operator()<2, false>();
+        }
+    });
+}
+
+// The fast route's up product: hc_up_tiled_ampere_kernel<false, 1> over the down half's codes and scales, a
+// programmatic dependent of it, or (`plain`) a plain launch.
+void launch_fast_up(const Read& r, Scratch s, cudaStream_t stream, bool plain) {
+    const int m = r.in.columns;
+    const int controls = down_control_elements<FastSg>(m, r.inject != nullptr);
+    const UpOutput output{s.normalized, r.mixed, m};
+    constexpr auto kernel = hc_up_tiled_ampere_kernel<false, 1>;
+    const dim3 grid(G::kTotal / kUpAmpereRows, div_up(m, kUpAmpereTokens));
+    if (plain)
+        kernel<<<grid, kUpAmpereThreads, 0, stream>>>(s.codes, s.controls + controls, r.up.codes,
+                                                      reinterpret_cast<const Bf*>(r.up.scales), output,
+                                                      (const float*) nullptr, (const float*) nullptr,
+                                                      (float*) nullptr);
+    else
+        FP8_TMA_CUDA_CHECK(launch_dependent(
+            {grid, dim3(kUpAmpereThreads), std::size_t(0), stream}, kernel, s.codes, s.controls + controls,
+            r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output, (const float*) nullptr,
+            (const float*) nullptr, (float*) nullptr));
+    FP8_TMA_CUDA_CHECK(cudaGetLastError());
+}
+#endif
+
+// The encoded route, declared here for launch_fast's above-sm_86 branch (defined below).
+void launch_encoded(const Read& r, Mode mode, Scratch s, cudaStream_t stream, bool dependent_down);
+
+void launch_fast(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
+#if BASALT_CUDA_CC < 89
+    launch_fast_down(r, mode, s, stream);
+    launch_fast_up(r, s, stream, false);
+#else
+    // no fast route above sm_86: the encoded route takes the window, as it always has
+    launch_encoded(r, mode, s, stream, true);
+#endif
+}
+
+// The route of a window of at most kStreamColumns tokens: sm_86 the fast route (launch_fast), elsewhere the stream
+// route's fused kernel.
+void launch_small(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
+#if BASALT_CUDA_CC < 89
+    launch_fast(r, mode, s, stream);
+#else
+    launch_stream(r, mode, s, stream);
+#endif
+}
+
 // `dependent`: down_small starts during the combine (its weight tiles load while the combine runs); otherwise it is a
 // plain launch after it
 template <class Sg, int T, int Stages, bool Inject>
@@ -363,7 +445,7 @@ bool hc_fp8_mix_read(const HcFusedArgs& a, void* stream_) {
     if (!prepare_read(a, r, mode)) return false;
     const Scratch s = scratch();
     if (a.T <= kStreamColumns)
-        launch_stream(r, mode, s, stream);
+        launch_small(r, mode, s, stream);
     else
         launch_encoded(r, mode, s, stream, true);
     if (a.xq != nullptr) native_quantize_q8_1(a.mixed, a.xq, a.n_embd, a.T, stream);
@@ -381,6 +463,8 @@ bool read_on(const HcFusedArgs& a, Route route, void* stream_) {
     const Scratch s = scratch();
     if (route == Route::Stream)
         launch_stream(r, mode, s, stream);
+    else if (route == Route::Fast && a.T <= kStreamColumns)
+        launch_fast(r, mode, s, stream);
     else
         launch_encoded(r, mode, s, stream, route == Route::Encoded);
     FP8_TMA_CUDA_CHECK(cudaGetLastError());
@@ -398,6 +482,85 @@ bool stream_kernel(const HcFusedArgs& a, bool up, void* stream_) {
     else
         launch_stream_down(r, mode, s, stream);
     return true;
+}
+
+// The read's kernels alone on scratch slot 0, plain launches, for the microbench: `up` false runs everything before
+// the up product (the stream route's fused combine+down+SiLU kernel, or the fast/encoded routes' combine, down
+// product and finish), `up` true the up product alone over what an earlier call left in slot 0.  `Route::Fast` is the
+// sm_86 fast route at a window of at most kStreamColumns tokens, the stream route's fused kernel elsewhere; the
+// stream route needs a window it can hold.  False when w_down or w_up has no copy, or (kernel-level timings only)
+// above sm_86, where the up product is not a single kernel this bench can time alone.
+bool route_kernel(const HcFusedArgs& a, Route route, bool up, void* stream_) {
+    const cudaStream_t stream = (cudaStream_t) stream_;
+    Read r{};
+    Mode mode{};
+    if (!prepare_read(a, r, mode)) return false;
+    const int m = r.in.columns;
+    const Scratch s = scratch_at(0);
+    if (route == Route::Stream) {
+        if (m > kStreamKernelColumns) return false;
+        if (up)
+            launch_stream_up(r, mode, s, stream, true);
+        else
+            launch_stream_down(r, mode, s, stream);
+        return true;
+    }
+#if BASALT_CUDA_CC < 89
+    using Sg = Segment<16, 16>;   // the bench's windows stay within with_segments' first segment set (m <= 80)
+    if (up) {
+        // The fast and encoded routes' up product alone, over slot 0's quantized rank vector.
+        const int controls = down_control_elements<Sg>(m, r.inject != nullptr);
+        const UpOutput output{s.normalized, r.mixed, m};
+        constexpr auto kernel = hc_up_tiled_ampere_kernel<false, 1>;
+        kernel<<<dim3(G::kTotal / kUpAmpereRows, div_up(m, kUpAmpereTokens)), kUpAmpereThreads, 0, stream>>>(
+            s.codes, s.controls + controls, r.up.codes, reinterpret_cast<const Bf*>(r.up.scales), output,
+            (const float*) nullptr, (const float*) nullptr, (float*) nullptr);
+        FP8_TMA_CUDA_CHECK(cudaGetLastError());
+        return true;
+    }
+    const bool fast = route == Route::Fast && m <= kStreamColumns;
+    with_mode(mode, [&]<Mode M>() {
+        const auto submit = [&]<int Columns, bool Inject>() {
+            launch_pdl(combine_stream_encode<Sg, M, Inject>, dim3(m * G::kStreams), dim3(256), 0, stream, r.in,
+                       r.inject, s.codes, s.controls, s.normalized);
+            FP8_TMA_CUDA_CHECK(cudaGetLastError());
+            if (fast) {
+                hc_down_fast_sm86<Columns><<<dim3(Sg::kSegmentPartitions * (G::kRank / kFastDownRows)),
+                                             kFastDownThreads, 0, stream>>>(s.codes, r.down.codes, s.partials);
+            } else {
+                hc_down_tiled_ampere_kernel<<<dim3(Sg::kSegmentPartitions * (G::kRank / kDownAmpereRows),
+                                                   div_up(m, kDownAmpereTokens)), kDownAmpereThreads, 0, stream>>>(
+                    s.codes, r.down.codes, s.partials, m);
+            }
+            FP8_TMA_CUDA_CHECK(cudaGetLastError());
+            const int controls = down_control_elements<Sg>(m, Inject);
+            FP8_TMA_CUDA_CHECK(launch_dependent(
+                {dim3(G::kRank / Sg::kUpGroup, m), dim3(Sg::kUpGroup), 0, stream},
+                finish_small_down<Sg, Inject, 16>, (const float*) s.partials,
+                reinterpret_cast<const Bf*>(r.down.scales), (const float*) s.controls, s.codes, s.controls + controls,
+                r.inject_out, m));
+        };
+        const bool inject = r.inject != nullptr;
+        if (fast) {
+            if (m == 1) {
+                if (inject) submit.template operator()<1, true>();
+                else submit.template operator()<1, false>();
+            } else {
+                if (inject) submit.template operator()<2, true>();
+                else submit.template operator()<2, false>();
+            }
+        } else if (inject)
+            submit.template operator()<2, true>();   // Columns unused by the tiled kernel below
+        else
+            submit.template operator()<2, false>();
+    });
+    return true;
+#else
+    (void) m;
+    (void) route;
+    (void) up;
+    return false;
+#endif
 }
 
 }  // namespace hc_fp8_mix_internal

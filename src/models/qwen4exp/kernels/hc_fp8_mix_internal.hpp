@@ -15,10 +15,17 @@ enum class Route {
     Stream,         // up to kStreamKernelColumns tokens
     Encoded,        // the dispatch's encoded route: down_small a programmatic dependent of the combine
     EncodedPlain,   // down_small a plain launch after the combine
+    Fast,           // sm_86: the fast route (hc_down_fast_sm86) at up to kStreamColumns tokens, the encoded route
+                    // beyond; the stream route's fused kernel above sm_86
 };
 
 /// The read with hc_fp8_mix_read's arguments on `route` (a.xq is not written); false when w_down or w_up has no copy.
 bool read_on(const HcFusedArgs& a, Route route, void* stream);
+
+/// The read's kernels alone on scratch slot 0, plain launches: `up` false everything before the up product, `up`
+/// true the up product alone over what an earlier call left in slot 0.  False when w_down or w_up has no copy, the
+/// stream route a window beyond kStreamKernelColumns, or (kernel-level timings) above sm_86.
+bool route_kernel(const HcFusedArgs& a, Route route, bool up, void* stream);
 
 /// The stream route's down kernel, or (`up`) its up kernel, alone as a plain launch on the first scratch slot: the up
 /// kernel reads what the down kernel last wrote there. False when w_down or w_up has no copy.

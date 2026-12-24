@@ -47,6 +47,9 @@ namespace {
 constexpr int kDownAmpereTokens = 64, kDownAmpereRows = 32, kDownAmpereThreads = 256;
 constexpr int kUpAmpereRows = 32, kUpAmpereTokens = 16, kUpAmpereThreads = 128;
 constexpr int kDownAmpereK = 64, kUpAmperePitch = G::kRank + 8;
+// The fast route's down product (hc_down_fast_sm86 below): one K segment and this many rank rows a block, at a
+// window of at most kStreamColumns tokens.
+constexpr int kFastDownRows = 32, kFastDownThreads = 128;
 
 // Two E4M3 codes, low byte first, as one 32-bit FP16 pair (bits of __half2_raw: the conversion is exact for every
 // code, normals, subnormals, zero and the NaN included - NVIDIA's software path below sm_89).
@@ -175,6 +178,67 @@ __global__ __launch_bounds__(kDownAmpereThreads) void hc_down_tiled_ampere_kerne
             *reinterpret_cast<float2*>(partials + ((std::int64_t) (token0 + tg + g + 8) * Parts + part) * Rank + row0 + r) =
                 make_float2(c[nt][2], c[nt][3]);
     }
+}
+
+// The fast route's down product at one or two tokens on sm_86 (fork addition): the encoded route's structure at the
+// stream route's bits.  The combine ran in combine_stream_encode (once per stream, not repeated in every row block's
+// CTA as combine_stream_down repeats it); a block owns one K segment and kFastDownRows rank rows, stages the window's
+// codes and the block's weight rows as E4M3 - one 16-byte chunk a thread - and contracts them as the ascending-k
+// chain of k16 MMAs stream_down_dot runs: the same operand values (the exact FP16 image of each E4M3 code) in the
+// same order, the window's other token rows zero as there.  The partials are therefore bit for bit the stream
+// route's and hc_down_tiled_ampere_kernel's, and a token's bits do not depend on its window's width.  Where the
+// stream route's kernel stages 64 KiB of weights a CTA at 1024 threads, this one stages one segment's rows at 128:
+// the whole grid fits the device's SMs at once, which is what a one- or two-token window needs.
+template <int Columns>
+__global__ __launch_bounds__(kFastDownThreads) void hc_down_fast_sm86(const std::uint8_t* __restrict__ codes,
+                                                                      const std::uint8_t* __restrict__ weights,
+                                                                      float* __restrict__ partials) {
+    constexpr int Parts = hi::kDownParts;
+    constexpr int SegmentK = G::kTotal / Parts, Rank = G::kRank, Rows = kFastDownRows;
+    constexpr int Pitch = SegmentK + 16;   // bytes a row takes: 16-aligned, the fragment's loads land bank-spread
+    static_assert(Columns >= 1 && Columns <= 8 && Rows == kFastDownThreads / 32 * 8 && SegmentK % 16 == 0);
+    __shared__ __align__(16) unsigned char storage[(Columns + Rows) * Pitch];
+    auto* xs = storage;                 // [Columns][Pitch] the window's codes, E4M3
+    auto* ws = storage + Columns * Pitch;   // [Rows][Pitch] the block's weight rows, E4M3
+    const int part = blockIdx.x % Parts;
+    const int row0 = (blockIdx.x / Parts) * Rows;
+    const int tid = threadIdx.x, warp = tid / 32, lane = tid % 32;
+    const int g = lane / 4, q = lane & 3;
+    constexpr int Seg16 = SegmentK / 16;
+    for (int c = tid; c < Columns * Seg16; c += kFastDownThreads) {
+        const int t = c / Seg16, c16 = c % Seg16;
+        store_vec(xs + t * Pitch + c16 * 16,
+                  load_vec<uint4>(codes + (std::int64_t) t * G::kTotal + part * SegmentK + c16 * 16));
+    }
+    for (int c = tid; c < Rows * Seg16; c += kFastDownThreads) {
+        const int r = c / Seg16, c16 = c % Seg16;
+        store_vec(ws + r * Pitch + c16 * 16,
+                  load_vec<uint4>(weights + (std::int64_t) (row0 + r) * G::kTotal + part * SegmentK + c16 * 16));
+    }
+    __syncthreads();
+    // The product: one ascending-k chain of k16 MMAs over the segment, stream_down_dot's order and operands; c keeps
+    // the FP8 MMA's fragment layout (rows g and g + 8 of the window, the latter past a two-token window).
+    float c[4]{};
+    const int wr = warp * 8;
+#pragma unroll
+    for (int s = 0; s < SegmentK / 16; ++s) {
+        const int k = s * 16;
+        const std::uint32_t b0 =
+            cvt2_e4m3_to_half(*reinterpret_cast<const std::uint16_t*>(ws + (wr + g) * Pitch + k + 2 * q));
+        const std::uint32_t b1 =
+            cvt2_e4m3_to_half(*reinterpret_cast<const std::uint16_t*>(ws + (wr + g) * Pitch + k + 8 + 2 * q));
+        std::uint32_t a0 = 0, a2 = 0;
+        if (g < Columns) {
+            a0 = cvt2_e4m3_to_half(*reinterpret_cast<const std::uint16_t*>(xs + g * Pitch + k + 2 * q));
+            a2 = cvt2_e4m3_to_half(*reinterpret_cast<const std::uint16_t*>(xs + g * Pitch + k + 8 + 2 * q));
+        }
+        mma16816(c[0], c[1], c[2], c[3], a0, 0U, a2, 0U, b0, b1);
+    }
+    // The partials: [token][part][row], finish_small_down's token-major layout; the window's other tokens are not
+    // written (their chain rows are the zero rows above).
+    if (g < Columns)
+        *reinterpret_cast<float2*>(partials + ((std::int64_t) g * Parts + part) * Rank + row0 + wr + 2 * q) =
+            make_float2(c[0], c[1]);
 }
 
 // The up products of hc_fp8_mix on sm_86, both routes: the rank product against w_up's kUpAmpereRows rows (eight
