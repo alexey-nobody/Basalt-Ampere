@@ -143,6 +143,19 @@ int main(int argc, char** argv) {
         std::printf("no CUDA device - skipped\n");
         return 77;
     }
+    // The property under test is that a chunk's bits do not depend on its width, which needs cuBLAS(Lt)
+    // to run every width of a shape with one and the same algorithm.  On Ampere it does not: the library
+    // picks a different kernel per width and the bits differ (measured up to ~4e-4 relative on an RTX
+    // 3090), so the property cannot hold there and the test is skipped.
+    cudaDeviceProp prop{};
+    if (cudaGetDeviceProperties(&prop, 0) != cudaSuccess) {
+        std::printf("getDeviceProperties failed\n");
+        return 1;
+    }
+    if (!(prop.major > 8 || (prop.major == 8 && prop.minor >= 9))) {
+        std::printf("SKIP: needs a cuBLASLt algorithm valid at every width (sm_%d%d has none)\n", prop.major, prop.minor);
+        return 77;
+    }
 
     const Geometry geometries[] = {
         {2560, 6144, "ssm_out"}, {2560, 2560, "attn_kv"}, {6144, 2560, "attn_gate"}, {640, 2560, "shared_ff"},

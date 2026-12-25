@@ -464,10 +464,13 @@ int main() {
         // the GDN split only on a peer of this build's compute capability
         CHECK(gdn_peer_cc_supported(basalt::core::kCudaCCMajor, basalt::core::kCudaCCMinor));
         const bool ada = basalt::core::kCudaCCMajor == 8 && basalt::core::kCudaCCMinor == 9;
+        const bool ampere = basalt::core::kCudaCCMajor == 8 && basalt::core::kCudaCCMinor == 6;
         CHECK(gdn_peer_cc_supported(8, 9) == ada);
-        CHECK(!gdn_peer_cc_supported(8, 6) && !gdn_peer_cc_supported(8, 0));
+        // an sm_86 build's own capability is (8, 6), so GDN runs it as a peer too; sm_80 belongs to no build here
+        CHECK(gdn_peer_cc_supported(8, 6) == ampere);
+        CHECK(!gdn_peer_cc_supported(8, 0));
         CHECK(!gdn_peer_cc_supported(0, 0));
-        // compiled peer cubins follow PEER_ADA / PEER_AMPERE build options
+        // compiled peer cubins follow PEER_ADA / PEER_AMPERE build options, plus this build's own capability
         CHECK(basalt::core::cuda_cc_peer_compiled(basalt::core::kCudaCCMajor, basalt::core::kCudaCCMinor));
         CHECK(!basalt::core::cuda_cc_peer_compiled(7, 5) && !basalt::core::cuda_cc_peer_compiled(0, 0));
 #ifdef BASALT_PEER_ADA
@@ -478,7 +481,8 @@ int main() {
 #ifdef BASALT_PEER_AMPERE
         CHECK(basalt::core::cuda_cc_peer_compiled(8, 6) && basalt::core::cuda_cc_peer_compiled(8, 0));
 #else
-        CHECK(!basalt::core::cuda_cc_peer_compiled(8, 6) && !basalt::core::cuda_cc_peer_compiled(8, 0));
+        CHECK(basalt::core::cuda_cc_peer_compiled(8, 6) == ampere);
+        CHECK(!basalt::core::cuda_cc_peer_compiled(8, 0));
 #endif
         constexpr uint64_t kTier = 512 * kMiB, kPin = 640 * kMiB, kSplit = 300 * kMiB, kPrompt = 200 * kMiB;
         using basalt::models::qwen4exp::engine_local::peer_keep_bytes;

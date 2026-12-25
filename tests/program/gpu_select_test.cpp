@@ -229,10 +229,16 @@ int main() {
             CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, ada), "gpu-mode peer: GPU 1 (RTX 4060 Ti) is sm_89; Hy4-flash runs peer on " + kOurs + " cards");
         }
         CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, ada), "");
-        // an sm_86 peer (a -DPEER_AMPERE=ON build) is refused by the same models
+        // an sm_86 peer: refused on a build that is not for sm_86; on an sm_86 build it IS this build's
+        // own arch, so the peer-capable models allow it like any other card of this build
         const std::vector<GpuCard> ampere = {card(0, "RTX 5090", kOursMajor, kOursMinor, 1792, 32), card(1, "RTX 3090", 8, 6, 936, 24)};
-        CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, ampere), "gpu-mode peer: GPU 1 (RTX 3090) is sm_86; Hy4-flash runs peer on " + kOurs + " cards");
-        CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, ampere), "");
+        if constexpr (basalt::core::kCudaCC == 86) {
+            CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, ampere), "");
+            CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, ampere), "");
+        } else {
+            CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, ampere), "gpu-mode peer: GPU 1 (RTX 3090) is sm_86; Hy4-flash runs peer on " + kOurs + " cards");
+            CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, ampere), "");
+        }
     }
     // The same cards with the slower one first.
     {
@@ -242,7 +248,26 @@ int main() {
         CHECK_STR(cards(pick("", v)), "0");
     }
     // Four mixed cards, one of them not Blackwell: all takes them all and refuses the one that cannot run.
-    {
+    if constexpr (basalt::core::kCudaCC == 86) {
+        // An sm_86 build: every card in this table is this build's own arch, so all of them run — as the
+        // main card, as peers, and in split; the refusals below belong to the Blackwell-only builds.
+        const std::vector<GpuCard> v = {card(0, "RTX 5070 Ti", kOursMajor, kOursMinor, 896, 16), card(1, "RTX 3090", 8, 6, 936, 24),
+                                        card(2, "RTX 5090", kOursMajor, kOursMinor, 1792, 32), card(3, "RTX 5060 Ti", kOursMajor, kOursMinor, 448, 16)};
+        CHECK_STR(pick("all", v, "peer").error, "");
+        CHECK_STR(cards(pick("all", v, "peer")), "0,1,2,3");
+        CHECK_STR(pick("0,2,3", v, "peer").error, "");
+        CHECK_STR(cards(pick("3,2,0", v, "split")), "3,2,0");
+        CHECK_STR(pick("0,1", v, "split").error, "");
+        CHECK_STR(cards(pick("0,1", v, "split")), "0,1");
+        CHECK_STR(pick("0,1", v, "tensor").error, "");
+        GpuChoice c = pick("", v);
+        CHECK_STR(cards(c), "0");
+        CHECK_STR(c.warning, "GPU 1 (RTX 3090), GPU 2 (RTX 5090), GPU 3 (RTX 5060 Ti) unused; to use more cards set gpu (0,1 or all) and gpu-mode");
+        CHECK_STR(pick("1", v).error, "");
+        CHECK_STR(cards(pick("1", v)), "1");
+        CHECK_STR(pick("1,0", v, "peer").error, "");
+        CHECK_STR(cards(pick("1,0", v, "peer")), "1,0");
+    } else {
         const std::vector<GpuCard> v = {card(0, "RTX 5070 Ti", kOursMajor, kOursMinor, 896, 16), card(1, "RTX 3090", 8, 6, 936, 24),
                                         card(2, "RTX 5090", kOursMajor, kOursMinor, 1792, 32), card(3, "RTX 5060 Ti", kOursMajor, kOursMinor, 448, 16)};
 #if defined(BASALT_PEER_AMPERE)
@@ -340,7 +365,9 @@ int main() {
         CHECK_STR(basalt::core::cuda_cc_package_hint(8, 9, 120), "");
         CHECK_STR(basalt::core::cuda_cc_package_hint(8, 9, 121), "");
         CHECK_STR(basalt::core::cuda_cc_package_hint(10, 0, 120), "");
-        if constexpr (basalt::core::kCudaCC != 89) {
+        // the cross-hint between the two Blackwell builds only means something on those builds: on any
+        // other architecture the "other Blackwell" card is refused with the plain text
+        if constexpr (basalt::core::kCudaCC == 120 || basalt::core::kCudaCC == 121) {
             const std::vector<GpuCard> v = {card(0, "RTX Spark N1X", 12, 1 - kOursMinor, 273, 128), card(1, "RTX 5090", 12, kOursMinor, 1792, 32)};
             const std::string other = kOursMinor == 0 ? integrated : discrete;
             CHECK_STR(pick("", v).error, "gpu 0: GPU 0 (RTX Spark N1X) is " + other);
