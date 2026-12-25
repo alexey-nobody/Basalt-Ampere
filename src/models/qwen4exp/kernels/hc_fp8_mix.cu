@@ -263,7 +263,7 @@ void launch_fast_up(const Read& r, Scratch s, cudaStream_t stream, bool plain) {
 }
 #endif
 
-// The encoded route, declared here for launch_fast's above-sm_86 branch (defined below).
+// The encoded route, declared here for launch_small and launch_fast's encoded branches (defined below).
 void launch_encoded(const Read& r, Mode mode, Scratch s, cudaStream_t stream, bool dependent_down);
 
 void launch_fast(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
@@ -276,11 +276,12 @@ void launch_fast(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
 #endif
 }
 
-// The route of a window of at most kStreamColumns tokens: sm_86 the fast route (launch_fast), elsewhere the stream
-// route's fused kernel.
+// The route of a window of at most kStreamColumns tokens: sm_86 the encoded route (a GPU measurement found it faster
+// than the fast route at T=1..2, and the two routes share a token's bits either way), elsewhere the stream route's
+// fused kernel.  The fast route stays for the microbench's Route::Fast, which still times its kernels.
 void launch_small(const Read& r, Mode mode, Scratch s, cudaStream_t stream) {
 #if BASALT_CUDA_CC < 89
-    launch_fast(r, mode, s, stream);
+    launch_encoded(r, mode, s, stream, true);
 #else
     launch_stream(r, mode, s, stream);
 #endif
