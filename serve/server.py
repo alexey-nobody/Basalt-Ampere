@@ -323,7 +323,7 @@ def check_model(a, file_engine: list[str], cli_engine: list[str], used_argv: lis
                                      f"{len(cfg['pool_plans'])} pool cards: give one per card, in the order of gpu")
                 cfg["max_running_cards"] = list(cards)
             card = vision_card(mode)
-            if card is not None:                       # a numbered sidecar card: the engine's sm_120 rule is the
+            if card is not None:                       # a numbered sidecar card: the engine's arch rule is the
                 if gpu_card_name(card) is None:        # engine's; the sidecar is its own build and says whether
                     raise ModelError(f"vision: GPU {card} is not found by nvidia-smi")   # the sidecar checks the card itself
             for note in plan.get("notes") or []:

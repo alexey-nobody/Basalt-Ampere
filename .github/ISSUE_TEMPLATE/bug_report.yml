@@ -1,12 +1,12 @@
 name: Bug Report
-description: Report a crash, build failure, speed regression, or unexpected behavior in Basalt-Ada
+description: Report a crash, build failure, speed regression, or unexpected behavior in Basalt-Ampere
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue with Basalt-Ada! Please fill out the details below so we can reproduce it on Ada (`sm_89`) hardware.
+        Thanks for reporting an issue with Basalt-Ampere! Please fill out the details below so we can reproduce it on Ampere (`sm_86`) hardware.
         If you just want to share performance measurements, choose **Benchmark Report** instead.
 
   - type: textarea
@@ -40,7 +40,7 @@ body:
       label: Hardware and OS
       description: GPU model + VRAM, CPU, system RAM, OS, and CUDA/driver version if known.
       placeholder: |
-        - GPU: e.g. RTX 4070 Laptop (8 GB, sm_89) / RTX 4070 SUPER (12 GB)
+        - GPU: e.g. RTX 3090 (24 GB, sm_86) / RTX 3080 (10 GB) / RTX A6000 (48 GB)
         - CPU: e.g. i9-14900HX / Ryzen 9 7900X
         - RAM: e.g. 32 GB
         - OS: e.g. Windows 11 / NixOS / Ubuntu 24.04
