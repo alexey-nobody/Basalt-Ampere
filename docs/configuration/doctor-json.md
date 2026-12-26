@@ -19,7 +19,7 @@ exists. With a model file in the settings, its own folder is the one reported; `
   "ok": true,
   "python": {"version": "3.12.4", "executable": "/path/to/python"},
   "driver": {"name": "610.57.04", "cuda": "13.3"},
-  "gpus": [{"index": 0, "name": "RTX 5090", "arch": "12.0", "vram_mib": 32607}],
+  "gpus": [{"index": 0, "name": "RTX 3090", "arch": "8.6", "vram_mib": 24576}],
   "cuda": {"cublas": {"found": true, "path": "/usr/local/cuda/lib64/libcublas.so.13", "version": "13.6.0"}},
   "ram": {"total_mib": 124113, "available_mib": 89553},
   "disk": {"path": "/data/models", "free_bytes": 227761209344, "total_bytes": 488420507648},
@@ -41,7 +41,7 @@ exists. With a model file in the settings, its own folder is the one reported; `
 | id | What it looks at | `warn` |
 | --- | --- | --- |
 | `driver` | the NVIDIA driver is present and of a CUDA 13 release | never |
-| `gpu` | a Blackwell card of this build's compute capability is visible | never |
+| `gpu` | a card of this build's compute capability is visible (sm_86 in the fork's build) | never |
 | `cublas` | the cuBLAS library loads | never |
 | `ram` | the RAM the process can get | less than 8 GiB available |
 | `wsl` | running under WSL2 | always on WSL2 (omitted elsewhere) |

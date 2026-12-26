@@ -368,7 +368,7 @@ peer-reserve-mib.flag = {value = "N[,N..]", form = "list", type = "custom", defa
 peer-reserve-mib.help = [
   {usage = "--peer-reserve-mib N[,N..]", text = "VRAM each peer leaves free on its card; a list gives one value per peer in --gpu order (default {default})", pad = 2},
 ]
-peer-reserve-mib.doc = {type = "MiB, or a list", default = "600", text = "VRAM each peer card keeps free (a list gives one value per peer, in `gpu` order) after its experts and prompt buffers. Raise it when the start says the peer's buffers do not fit. [GPUs](gpus.md#two-16-gb-cards)"}
+peer-reserve-mib.doc = {type = "MiB, or a list", default = "600", text = "VRAM each peer card keeps free (a list gives one value per peer, in `gpu` order) after its experts and prompt buffers. Raise it when the start says the peer's buffers do not fit. [GPUs](gpus.md#two-cards-of-the-same-size)"}
 adapt-every.flag = {value = "N", type = "int", default = 4, models = ["qwen4exp"]}
 adapt-every.help = "adaptive expert tier: a round every N decode windows (default 1 for a\nserver, with or without the peer tier; 4 with the layers split over GPUs\nand outside --serve; 0 = the VRAM experts stay as loaded)"
 adapt-every.doc = {type = "windows", default = "1 on a server, 4 with `gpu-mode split` (`0` = off)", text = "Qwen3.8-Flash-Next and Qwen4-35B-A3B. An adaptive round every N windows. [adaptive](adaptive.md)"}
