@@ -321,7 +321,7 @@ class Cli(Tmp):
             return None if index == 8 else "GeForce RTX 3070"
         with mock.patch("serve.server.model_plan", side_effect=plan), \
                 mock.patch("serve.server.gpu_card_name", side_effect=name):
-            e = self.run_main(*base, "--vision", "9", "--lazy")   # a non-Blackwell card gets through the checks
+            e = self.run_main(*base, "--vision", "9", "--lazy")   # a card nvidia-smi knows gets through the checks
         self.assertEqual(getattr(e, "code", None), 0)
         with mock.patch("serve.server.model_plan", side_effect=plan), \
                 mock.patch("serve.server.gpu_card_name", side_effect=name), \

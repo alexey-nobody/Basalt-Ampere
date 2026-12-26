@@ -1,5 +1,5 @@
 name: Benchmark Report
-description: Share Basalt-Ada performance measurements and observations on your hardware
+description: Share Basalt-Ampere performance measurements and observations on your hardware
 title: "[Benchmark] "
 body:
   - type: markdown
@@ -12,8 +12,8 @@ body:
   - type: input
     id: revision
     attributes:
-      label: Basalt-Ada release or commit
-      placeholder: v0.8.0-ada.1
+      label: Basalt-Ampere release or commit
+      placeholder: v0.10.0
     validations:
       required: true
 
