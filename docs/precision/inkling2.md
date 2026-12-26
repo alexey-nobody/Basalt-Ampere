@@ -60,7 +60,7 @@ as fast as through MMQ.
 `--kv zha` changes attention and can change generated tokens. The figures for ordinary INT8
 on this page do not apply. Quality against the full BF16 reference has not been measured.
 
-The Ada implementation uses 64-token chunks and a single zero reference vector, so the
+This implementation uses 64-token chunks and a single zero reference vector, so the
 FP16 summary is the mean key and mean value with a log mass of log(64). Each query head
 refines the highest-scoring chunk in each group of up to 16 older chunks from INT8 host
 leaves. The other chunks contribute their summaries. At least the newest 1,024 tokens

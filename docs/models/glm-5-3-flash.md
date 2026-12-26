@@ -142,7 +142,7 @@ bin/basalt --model GLM5.3-Flash-UD-IQ1_S.basalt --gpu 0              --diag-tier
 bin/basalt --model GLM5.3-Flash-UD-IQ1_S.basalt --gpu 0,1 --gpu-mode peer --diag-tier-frozen ...
 ```
 
-Both arms name the main card first. Where the Blackwell card is not ordinal 0, its ordinal goes first: `--gpu 1`
+Both arms name the main card first. Where the main card is not ordinal 0, its ordinal goes first: `--gpu 1`
 alone and `--gpu 1,0 --gpu-mode peer` reach the same two arms on such a machine.
 
 `--diag-tier-vram` is the other pin, but it caps the main card's slots only: it leaves the deal of the peer's homes
@@ -311,6 +311,6 @@ blocks.
 
 ## Not measured
 
-`gpu-mode split`; idle sleep and wake; `--kv` alternatives; pictures; prompt skip. `--logprobs` with
+Idle sleep and wake; `--kv` alternatives; pictures; prompt skip. `--logprobs` with
 `K` is refused: the session reads a window's rows for the perplexity gate (`copy_logits`) but does not
 implement `row_logprobs`, so a request asking for `K` gets "this model keeps no logits".
