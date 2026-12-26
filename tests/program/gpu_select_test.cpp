@@ -354,10 +354,10 @@ int main() {
     }
     // The other Blackwell as the first card: the refusal names the package that runs it; any other card keeps the plain text.
     {
-        const std::string integrated = "sm_121, an integrated Blackwell: this build is for sm_120 (discrete cards); use the arm64 package "
-                                       "(basalt-vX.Y.Z-linux-arm64 or -windows-arm64)";
-        const std::string discrete = "sm_120, a discrete Blackwell: this build is for sm_121 (integrated Blackwell); use the x64 package "
-                                     "(basalt-vX.Y.Z-linux-x64 or -windows-x64)";
+        const std::string integrated = "sm_121, an integrated Blackwell: this build is for sm_120 (discrete cards); the arm64 package "
+                                       "(basalt-vX.Y.Z-linux-arm64 or -windows-arm64) runs it";
+        const std::string discrete = "sm_120, a discrete Blackwell: this build is for sm_121 (integrated Blackwell); the x64 package "
+                                     "(basalt-vX.Y.Z-linux-x64 or -windows-x64) runs it";
         CHECK_STR(basalt::core::cuda_cc_package_hint(12, 1, 120), integrated);
         CHECK_STR(basalt::core::cuda_cc_package_hint(12, 0, 121), discrete);
         CHECK_STR(basalt::core::cuda_cc_package_hint(12, 0, 120), "");

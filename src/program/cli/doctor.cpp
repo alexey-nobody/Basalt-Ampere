@@ -11,6 +11,27 @@ namespace {
 
 constexpr const char* kDriverUrl = "https://www.nvidia.com/drivers";
 
+/// The GPU family of a build's compute capability, as check_gpus names what the build needs; the four architectures
+/// cmake/target_arch.cmake accepts, 86 the one this fork builds for.
+std::string cc_family(int build_cc) {
+    switch (build_cc) {
+        case 86: return "NVIDIA Ampere";
+        case 89: return "NVIDIA Ada Lovelace";
+        case 121: return "integrated Blackwell";
+        default: return "Blackwell";
+    }
+}
+
+/// The cards a build of compute capability build_cc runs on, as the rest of "this build runs on ...".
+std::string cc_runs_on(int build_cc) {
+    switch (build_cc) {
+        case 86: return "an RTX 30-series, RTX A-series or RTX A6000 Ampere card";
+        case 89: return "an RTX 40-series Ada Lovelace card";
+        case 121: return "the integrated GPU of a DGX Spark or RTX Spark";
+        default: return "an RTX 50-series or RTX PRO Blackwell card";
+    }
+}
+
 std::string cc_text(int major, int minor) { return std::to_string(major) + "." + std::to_string(minor); }
 
 std::string quote(const std::string& in) {
@@ -68,15 +89,14 @@ Finding check_gpus(const std::vector<DoctorCard>& cards, bool known, int build_c
     if (build_cc == 89 && !usable) {
         const std::string reason = cards.empty() ? "no GPU is visible (CUDA_VISIBLE_DEVICES may hide them)"
                                                  : "no compatible GPU is visible (found " + found + ")";
-        return {true, reason + ": this build needs an Ada Lovelace GPU of compute capability " + need};
+        return {true, reason + ": this build needs an " + cc_family(build_cc) + " GPU of compute capability " + need};
     }
     if (cards.empty())
-        return {true, "no GPU is visible (CUDA_VISIBLE_DEVICES may hide them): Basalt needs a Blackwell GPU of compute "
-                      "capability " + need};
+        return {true, "no GPU is visible (CUDA_VISIBLE_DEVICES may hide them): Basalt needs an " +
+                          cc_family(build_cc) + " GPU of compute capability " + need};
     if (!usable)
-        return {true, "no Blackwell GPU of compute capability " + need + " is visible (found " + found +
-                          "): this build runs on " + (build_cc == 121 ? "the integrated GPU of a DGX Spark or RTX Spark"
-                                                                       : "an RTX 50-series or RTX PRO Blackwell card")};
+        return {true, "no " + cc_family(build_cc) + " GPU of compute capability " + need + " is visible (found " +
+                          found + "): this build runs on " + cc_runs_on(build_cc)};
     return {false, found};
 }
 

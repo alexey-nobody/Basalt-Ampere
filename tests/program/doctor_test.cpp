@@ -43,6 +43,18 @@ int main() {
                   has(wrong.text, "Ada Lovelace"), "an 8.9 build reports an incompatible card and its requirement");
     }
     {
+        const DoctorCard rtx3090{0, "RTX 3090", 8, 6};
+        check(!check_gpus({rtx3090}, true, 86).problem, "an 8.6 build accepts the RTX 3090");
+        const Finding absent = check_gpus({}, true, 86);
+        check(absent.problem && has(absent.text, "no GPU is visible") && has(absent.text, "NVIDIA Ampere") &&
+                  has(absent.text, "compute capability 8.6"),
+              "an 8.6 build names the Ampere GPU it needs when none is visible");
+        const Finding wrong = check_gpus({b4090}, true, 86);
+        check(wrong.problem && has(wrong.text, "compute capability 8.6") && has(wrong.text, "found GPU 1 RTX 4090 (8.9)") &&
+                  has(wrong.text, "NVIDIA Ampere") && !has(wrong.text, "Blackwell"),
+              "an 8.6 build reports an incompatible card and its Ampere requirement");
+    }
+    {
         const Finding f = check_gpus({b5090, b4090}, true, 120);
         check(!f.problem && has(f.text, "GPU 0 RTX 5090 (12.0)") && has(f.text, "GPU 1 RTX 4090 (8.9)"),
               "a 12.0 card among others: passes, every card listed");
