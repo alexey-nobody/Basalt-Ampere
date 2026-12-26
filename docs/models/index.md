@@ -39,6 +39,7 @@ This fork builds for Ampere `sm_86` (`-DCMAKE_CUDA_ARCHITECTURES=86`; `cmake/tar
 121), and the main card must be of the build's architecture. `sm_86` has no FP8 or FP4 tensor cores and no tensor copies,
 so the packs' NVFP4/FP4, MXFP8 and FP8 products widen to FP16 or run on software-converted kernels instead: `fp8_a8_gemm`
 dispatches to an `sm_86` tiled fallback rather than refusing a pack, and `hc_fp8_mix` has an `sm_86` path whose encoded
-route is the default for windows of two tokens or fewer. A peer card is an `sm_86` card, or an `sm_80` one in a
-`-DPEER_AMPERE=ON` build. The measurements on these pages were taken on the cards they name; `sm_86` has no measured
-numbers here.
+route is the default for windows of two tokens or fewer. A peer card is an `sm_86` card; `qwen4exp`, `deepseek41`,
+`hy4flash`, `glm5next` and `mistral5` also take an `sm_89` peer in a `-DPEER_ADA=ON` build or an `sm_80` one in a
+`-DPEER_AMPERE=ON` build, and the other models refuse any peer that is not `sm_86`. The measurements on these pages
+were taken on the cards they name; `sm_86` has no measured numbers here.
