@@ -47,7 +47,7 @@ the text model.
 ## Memory
 
 The main card's spilled experts need physical RAM at load. The GPU plan checks
-available RAM when known. On Ada the loader tries to pin the CPU expert arena
+available RAM when known. The loader tries to pin the CPU expert arena
 and uses pageable RAM if pinning fails. There is no file-backed fallback.
 Freeing VRAM can reduce the spill.
 
@@ -136,7 +136,7 @@ Freeing VRAM can reduce the spill.
   segmented cache) is needed or accepted. At `--max-context 1048576 --kv fp8` on an RTX 5090 with images on the card holds
   28.4 GB awake and 20 MiB asleep; the wake takes about 2 s and every token after it equals the one before.
 
-## Experimental ZHA on Ada
+## Experimental ZHA
 
 Use `--kv zha --max-running 1 --spec 0` on a single GPU. This mode is opt-in. It disables
 automatic drafting and rejects an explicit drafting window or multiple slots. Choose a context

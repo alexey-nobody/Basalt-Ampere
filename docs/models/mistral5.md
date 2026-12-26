@@ -34,7 +34,7 @@ python3 tools/convert/convert.py \
   the vision tower: BF16 as stored. Norms, convolutions, residual logits and router biases: F32.
 - The tokenizer (Tekken) and the model's settings come from `tekken.json` and `params.json`.
 
-### NemoChonk GGUF on Ada
+### NemoChonk GGUF
 
 Convert the text weights from [Unsloth's NemoChonk Nano Preview GGUFs](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF).
 The converter accepts UD-IQ2_XXS, UD-IQ3_XXS, UD-Q2_K_XL, UD-Q3_K_XL, UD-Q4_K_XL and UD-Q8_K_XL.
