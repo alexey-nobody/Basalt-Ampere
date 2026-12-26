@@ -5,11 +5,12 @@ the engine is tested and benchmarked. The fork runs no card-equipped continuous 
 (`ctest -L cpu`) runs anywhere, the GPU tests and the quality suite need a card.
 
 The main card runs the build's own compute capability, and this fork builds for Ampere `sm_86`: pass
-`-DCMAKE_CUDA_ARCHITECTURES=86` (the CMake default stays 120, so name it). The one exception is the multi-GPU tier: a peer
-card runs only the expert tier's standard CUDA kernels, compiled for the build's architecture or for an older one the build
-was told to cover — sm_89 (Ada) with `-DPEER_ADA=ON`, sm_86 / sm_80 (Ampere) with `-DPEER_AMPERE=ON`, both off by default —
-so a second card can be a Flash-Next, GLM-5.3-Flash, DeepSeek or Hy4-flash peer that holds and computes experts
-(`gpu-mode peer`, [GPUs](configuration/gpus.md#an-older-peer-card)); every other path runs the build's own kernels.
+`-DCMAKE_CUDA_ARCHITECTURES=86` (the CMake default stays 120, so name it). The one exception is the multi-GPU tier:
+a peer card runs only the expert tier's standard CUDA kernels, compiled for the build's architecture or for another
+architecture the build was told to cover — sm_89 (Ada) with `-DPEER_ADA=ON`, sm_86 / sm_80 (Ampere) with
+`-DPEER_AMPERE=ON`, both off by default — so a second card can be a Flash-Next, GLM-5.3-Flash, DeepSeek or Hy4-flash
+peer that holds and computes experts (`gpu-mode peer`, [GPUs](configuration/gpus.md#an-older-peer-card)); every other
+path runs the build's own kernels.
 
 | | Linux | Windows |
 | --- | --- | --- |
@@ -63,7 +64,7 @@ like a release archive, with the venv and FFmpeg runtime libraries already insta
 default build architecture is `sm_89` (`ARG CUDA_ARCH`); for the fork's Ampere target build with `--build-arg CUDA_ARCH=86`.
 
 ```sh
-docker build -t basalt .
+docker build --build-arg CUDA_ARCH=86 -t basalt .
 docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all \
     -v "$PWD/appdata/basalt:/data" -v "$PWD/models:/models" -p 8080:8080 basalt
 ```
@@ -164,15 +165,17 @@ From any shell, with Visual Studio 2022 or newer (its "Desktop development with 
 installed after it:
 
 ```bat
-cmake --workflow --preset release
+cmake --preset release -DCMAKE_CUDA_ARCHITECTURES=86
+cmake --build --preset release
 ```
 
 The preset uses the newest Visual Studio installed and the CUDA toolkit `CUDA_PATH` names (the toolset's `cuda=`), so it
-needs no Developer prompt; the configure stops with one line when the toolkit lacks its Visual Studio integration. A Ninja
-build runs from a Developer command prompt for the architecture being built (or after `vcvarsall.bat x64`):
+needs no Developer prompt; the configure stops with one line when the toolkit lacks its Visual Studio integration.
+`-DCMAKE_CUDA_ARCHITECTURES=86` is required because the CMake default stays 120. A Ninja build runs from a Developer
+command prompt for the architecture being built (or after `vcvarsall.bat x64`):
 
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build -L cpu -j 8 --output-on-failure
 ```
