@@ -1,5 +1,9 @@
 # Arm64 and the integrated Blackwell GPU
 
+> **Not supported by this fork.** Basalt-Ampere targets NVIDIA Ampere `sm_86` on x86-64 ([platforms](platforms.md)); the
+> fork does not build or support Arm64, the integrated Blackwell GPU of compute capability 12.1, or Windows on Arm. This
+> page describes the inherited base's Arm64 builds and is kept for the changelog entries that link it.
+
 Basalt builds for Arm64 with an integrated Blackwell GPU of compute capability 12.1: on Linux, the GB10 of the DGX Spark and the
 machines built on it; on Windows on Arm, the N1X of the RTX Spark laptops. A build is for one CPU architecture and one compute
 capability. x86-64 with 12.0 is the default and is described in [platforms](platforms.md).
