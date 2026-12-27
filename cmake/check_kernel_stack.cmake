@@ -17,7 +17,16 @@ foreach(input IN LISTS INPUTS)
   endif()
   string(REGEX MATCHALL "STACK:[ \t]*[0-9]+" frames "${usage}")
   if(NOT frames)
-    message(FATAL_ERROR "No kernel stack sizes in ${input}")
+    # A source whose kernels every BASALT_CUDA_CC guard compiles out still yields an empty
+    # fatbin: cuobjdump parses it (Fatbin elf/ptx code, arch line) and reports no function,
+    # so there is no stack size to read (prefill_mxfp8 on sm_86, proven with cuobjdump 13.1:
+    # rc 0, one fatbin, zero functions). Skip that archive out loud. Anything else without a
+    # stack size is a broken scan and stays fatal: device functions with no stack size, or
+    # output that parsed no fatbin at all.
+    if(usage MATCHES "Function " OR NOT usage MATCHES "Fatbin (elf|ptx) code:")
+      message(FATAL_ERROR "No kernel stack sizes in ${input}")
+    endif()
+    message(STATUS "No device functions in ${input} for this build's architecture; skipped")
   endif()
   foreach(frame IN LISTS frames)
     string(REGEX REPLACE "^STACK:[ \t]*" "" bytes "${frame}")
@@ -26,6 +35,9 @@ foreach(input IN LISTS INPUTS)
     endif()
   endforeach()
 endforeach()
+if(maximum EQUAL 0)
+  message(FATAL_ERROR "No kernel stack sizes in any input")
+endif()
 
 if(DEFINED OUTPUT)
   math(EXPR limit "((${maximum} + 15) / 16) * 16")
