@@ -12,8 +12,9 @@ traces each address back to the kernel parameters it is computed from (p+N: the 
 __device__ table) and checks them against tools/pdl_order.allow.  A new kernel, a hoisted load or a changed signature
 fails until it is audited and listed.
 
-usage: check_pdl_order.py [--allow FILE] [--cuobjdump PATH] [--jobs N] [--list] PATH...
+usage: check_pdl_order.py [--target-arch CC] [--allow FILE] [--cuobjdump PATH] [--jobs N] [--list] PATH...
 PATH: a build directory (its *.cu.o objects) or object/executable files with device code.
+--target-arch: the build's compute capability; below 90 the audit skips (exit 77): griddepcontrol does not exist there.
 """
 import argparse
 import bisect
@@ -208,15 +209,24 @@ def demangle(names):
         return list(names)
 
 
-def main():
+def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('paths', nargs='+')
+    ap.add_argument('--target-arch', type=int, default=None,
+                    help='the build compute capability; below 90 the audit skips with 77 (no griddepcontrol)')
     ap.add_argument('--allow', default=os.path.join(here, 'pdl_order.allow'))
     ap.add_argument('--cuobjdump', default='cuobjdump')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     ap.add_argument('--list', action='store_true', help='print every family with its pre-wait load roots')
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.target_arch is not None and a.target_arch < 90:
+        # PDL's griddepcontrol.wait compiles only for __CUDA_ARCH__ >= 900 (include/basalt/kernels/pdl.hpp), so a
+        # pre-Hopper build has no ACQBULK by definition; that absence is expected, not an audit that passed.
+        print('check_pdl_order: target sm_%d has no griddepcontrol (programmatic dependent launch needs sm_90+); '
+              'skipping the audit: without ACQBULK there is nothing to check, and the absence is expected here, '
+              'not a passed audit' % a.target_arch, file=sys.stderr)
+        return 77
     files = []
     for p in a.paths:
         if os.path.isdir(p):

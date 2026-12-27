@@ -106,9 +106,11 @@ if(BUILD_TESTING)
     add_test(NAME model_layering COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_model_layering.sh)
     set_property(TEST model_layering APPEND PROPERTY LABELS cpu)
     # no load before a programmatic dependent's grid dependency wait reads more than the audited data: the shared
-    # and Qwen4 kernels' SASS against tools/pdl_order.allow (no GPU)
+    # and Qwen4 kernels' SASS against tools/pdl_order.allow (no GPU). Below sm_90 griddepcontrol does not exist, so
+    # the test skips with 77 there instead of auditing the absence of ACQBULK.
     if(BASALT_MODEL_QWEN4EXP)
       add_test(NAME pdl_order COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_pdl_order.py
+               --target-arch ${BASALT_CUDA_CC}
                --cuobjdump ${CUDAToolkit_BIN_DIR}/cuobjdump
                $<TARGET_OBJECTS:kernels> $<TARGET_OBJECTS:kernels_tile> $<TARGET_OBJECTS:model_qwen4exp_kernels>
                COMMAND_EXPAND_LISTS)
@@ -116,7 +118,9 @@ if(BUILD_TESTING)
     endif()
     if(BASALT_MODEL_MUSEGLIMMER)   # Muse Glimmer's own kernels, against the same list
       add_test(NAME pdl_order_museglimmer COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_pdl_order.py
-               --cuobjdump ${CUDAToolkit_BIN_DIR}/cuobjdump $<TARGET_OBJECTS:museglimmer_kernels> COMMAND_EXPAND_LISTS)
+               --target-arch ${BASALT_CUDA_CC}
+               --cuobjdump ${CUDAToolkit_BIN_DIR}/cuobjdump $<TARGET_OBJECTS:museglimmer_kernels>
+               COMMAND_EXPAND_LISTS)
       set_property(TEST pdl_order_museglimmer APPEND PROPERTY LABELS cpu)
     endif()
   endif()

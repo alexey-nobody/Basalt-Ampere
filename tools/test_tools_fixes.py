@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import re
 import struct
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -427,6 +429,51 @@ class TestPdlRoots(unittest.TestCase):
                     self.assertEqual(tracer.before(7, reg), {"p+0", "p+8", "p+16", "p+20"})
 
 
+class TestPdlApplicability(unittest.TestCase):
+    """The audit applies only where griddepcontrol exists: CC < 90 skips with 77, CC >= 90 stays strict."""
+
+    def test_pre_hopper_targets_skip_with_77_before_touching_any_tool(self):
+        for cc in (80, 86, 89):
+            with self.subTest(cc=cc):
+                with tempfile.TemporaryDirectory() as d:
+                    (Path(d) / "fake.cu.o").write_bytes(b"not sass")
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err):
+                        rc = pdl.main(["--target-arch", str(cc),
+                                       "--cuobjdump", str(Path(d) / "no-such-cuobjdump"), d])
+                text = err.getvalue()
+                self.assertEqual(rc, 77)
+                self.assertIn("sm_%d" % cc, text)
+                self.assertIn("sm_90", text)
+                self.assertIn("expected", text)
+
+    def test_applicable_targets_and_no_arch_stay_strict(self):
+        for extra in (["--target-arch", "90"], ["--target-arch", "120"], ["--target-arch", "121"], []):
+            with self.subTest(extra=extra):
+                with tempfile.TemporaryDirectory() as d:
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err):
+                        rc = pdl.main(["--cuobjdump", "/nonexistent/cuobjdump", *extra, d])
+                self.assertEqual(rc, 1)
+                self.assertIn("no objects with device code", err.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "the silent stand-in cuobjdump is a shell script")
+    def test_applicable_target_without_acqbulk_functions_fails_not_skips(self):
+        with tempfile.TemporaryDirectory() as d:
+            silent = Path(d) / "silent-cuobjdump"
+            silent.write_text("#!/bin/sh\nexit 0\n")
+            silent.chmod(0o755)
+            (Path(d) / "fake.cu.o").write_bytes(b"not sass")
+            err = io.StringIO()
+            with warnings.catch_warnings():
+                # the tool's scan pool forks while pytest runs multi-threaded; the warning is environmental
+                warnings.simplefilter("ignore", DeprecationWarning)
+                with contextlib.redirect_stderr(err):
+                    rc = pdl.main(["--target-arch", "90", "--cuobjdump", str(silent), d])
+        self.assertEqual(rc, 1)
+        self.assertIn("no function with a load before ACQBULK", err.getvalue())
+
+
 class TestCheckIsaIsolation(unittest.TestCase):
     def test_dedicated_avx512_matches_msvc_and_ninja_paths(self):
         for ok in (
@@ -507,6 +554,10 @@ class TestCMakeInvariants(unittest.TestCase):
         vision = (ROOT / "tools" / "vision" / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("/Zc:__cplusplus", vision)
         self.assertIn("/Zc:preprocessor", vision)
+
+    def test_pdl_order_registrations_pass_the_build_architecture(self):
+        art = (ROOT / "cmake" / "artifact_tools.cmake").read_text(encoding="utf-8")
+        self.assertEqual(art.count("--target-arch ${BASALT_CUDA_CC}"), 2)
 
 
 if __name__ == "__main__":
