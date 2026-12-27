@@ -558,6 +558,10 @@ class TestCMakeInvariants(unittest.TestCase):
     def test_pdl_order_registrations_pass_the_build_architecture(self):
         art = (ROOT / "cmake" / "artifact_tools.cmake").read_text(encoding="utf-8")
         self.assertEqual(art.count("--target-arch ${BASALT_CUDA_CC}"), 2)
+        # CTest maps exit 77 to Skipped only through SKIP_RETURN_CODE; without the property rc 77 is a failure,
+        # so both registrations must carry it or an sm_86 build reds instead of skipping.
+        skip = re.findall(r"set_tests_properties\((pdl_order\w*)\s+PROPERTIES[^)]*SKIP_RETURN_CODE\s+77", art)
+        self.assertEqual(sorted(skip), ["pdl_order", "pdl_order_museglimmer"])
 
 
 if __name__ == "__main__":
