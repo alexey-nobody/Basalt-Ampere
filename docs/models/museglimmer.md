@@ -11,7 +11,7 @@ or build it from Meta's NVFP4 release and its `assistant` checkpoint (the drafte
 --checkpoint DIR --drafter DIR` (16.24 GiB without `--drafter`). Every tensor in it is the release's bytes, the vision
 tower's included, and `convert.py --verify` checks that ([model file](../model-file/museglimmer.md)).
 
-### GGUF on Ada
+### GGUF packs
 
 Convert a single [Unsloth Glimmer 1.5 30B GGUF](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF)
 before serving it. The matching drafter and image projector are optional.
@@ -69,7 +69,7 @@ The `museglimmer` architecture (code in `src/models/museglimmer`): 52 layers, 6,
   and merges them, so a row's result does not depend on the rows beside it.
 - **Prompt:** chunks of up to 2,048 positions, each ending at a multiple of 2,048 (a piece that ends within its chunk's
   first 16 rows runs as a decode window), so a prompt's rows get the same arithmetic in one call or in parts, unless a
-  part ends within a chunk's first 16 rows. On Ada, the W4A4 path widens
+  part ends within a chunk's first 16 rows. On cards without FP4 tensor cores (Ada, `sm_86`), the W4A4 path widens
   NVFP4 operands for FP16 tensor cores. The MLP uses the release's static input scales and quantizes the SwiGLU
   output in a separate step. The attention projections use per-token scales for the normed residual and gated attention.
   The attention runs flash style on the fp16 tensor cores. The chunk does not run the head.
@@ -104,7 +104,7 @@ quantize the rings too. Every reader decodes the cells to fp16 tiles for the sam
 (the same tensor-core kernel), the slots' batch windows, a split's cards, a parked conversation's cells (stored as
 quantized) and a tree window's kept path.
 
-## Experimental ZHA on Ada
+## Experimental ZHA
 
 Use `--kv zha --max-running 1 --spec 0` on a single GPU. This mode is opt-in. It disables
 automatic drafting and rejects an explicit drafting window or multiple slots. Choose a context

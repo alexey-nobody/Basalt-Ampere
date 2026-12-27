@@ -83,11 +83,11 @@ residuals, and hybrid attention:
   layers `cut..42` together with the output head, sampling, and the DSpark drafter (`cut <= 40` when drafting); each card runs its
   own expert tier and `DecodeMoe` graph over one shared CPU expert pool, and the 4-stream mHC state crosses the cut via P2P (or
   pinned staging when non-P2P). The automatic cut weighs early MoE layers slightly higher from live free VRAM to equalize hit rates
-  across both cards. Best for two symmetric smaller cards (such as two 16 GB cards), where splitting dense weights and KV caches
+  across both cards. Best for two symmetric smaller cards (such as two 12 GB cards), where splitting dense weights and KV caches
   replaces a small main-card LRU with deep dynamic LRU tiers on both cards; on strongly asymmetric pairs, `peer` remains faster.
 - **`tensor`:** refused.
 
-Example `basalt_config.json` for two 16 GB Blackwell cards and 192 GB RAM:
+Example `basalt_config.json` for two 12 GB cards and 192 GB RAM:
 
 ```json
 {

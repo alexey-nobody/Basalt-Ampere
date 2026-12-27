@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 pack
 
-## GGUF conversion on Ada
+## GGUF conversion
 
 `museglimmer.native_gguf` identifies the single-card GGUF layout. Text matrices keep their original
 block types and unpadded vocabulary. The Q, attention gate, K and V matrices remain separate. Q/K

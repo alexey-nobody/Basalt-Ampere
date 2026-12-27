@@ -54,7 +54,7 @@ Eight prompts: the first 101 tokens through the prompt path, then the next 601 r
 
 Rounding the attention's projections too moves the rows after the prompt three to four times as far.
 
-## GGUF packs on Ada
+## GGUF packs
 
 The NVFP4 measurements above do not cover GGUF. The single-card GGUF path uses Q8_1 activations
 with GGUF matrix-vector products for decode and MMQ for prompts in chunks of 256. The optional
@@ -67,7 +67,7 @@ the BF16 model is still needed to quantify the difference in output distribution
 `--kv zha` changes attention and can change generated tokens. The figures for ordinary INT8
 on this page do not apply. Quality against the full BF16 reference has not been measured.
 
-The Ada implementation uses 64-token chunks and a single zero reference vector, so the
+This implementation uses 64-token chunks and a single zero reference vector, so the
 FP16 summary is the mean key and mean value with a log mass of log(64). Each query head
 refines the highest-scoring chunk in each group of up to 16 older chunks from INT8 host
 leaves. The other chunks contribute their summaries. At least the newest 1,024 tokens
