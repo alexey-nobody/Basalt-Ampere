@@ -36,7 +36,7 @@ endif()
 
 # Peer-tier compilation: the expert-window decode kernels, the peer prefill mmq/iota kernels and the
 # small utility kernels that run on the peer card additionally compile for sm_89 (Ada) or sm_86/sm_80 (Ampere),
-# so a non-Blackwell card can serve as the expert tier. Both options may be on at once. Must be set
+# so a card of another architecture can serve as the expert tier. Both options may be on at once. Must be set
 # BEFORE the targets that compile these files are defined.
 set(BASALT_PEER_ARCH_FLAGS "")
 if(PEER_ADA)
@@ -132,7 +132,8 @@ add_library(kernels STATIC src/kernels/cuda/quantize_act.cu
                         src/kernels/cuda/row_norm.cu
                         src/kernels/cuda/exl3_kernels.cu
                         src/ngram/ple_reader.cpp)
-# the dense stack's decode-window experts on tensor cores (the E2M1 codes convert with sm_120a instructions)
+# the dense stack's decode-window experts on tensor cores (the E2M1 codes convert with the hardware cvt only on
+# sm_100 and newer under CUDA 13.2, in software elsewhere)
 add_library(kernels_tile STATIC src/kernels/cuda/moe_tile.cu src/kernels/cuda/head_topk.cu src/kernels/cuda/q8_mma.cu)
 set_target_properties(kernels_tile PROPERTIES CUDA_ARCHITECTURES ${BASALT_CUDA_ARCH_A})
 target_include_directories(kernels_tile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
