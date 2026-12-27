@@ -36,10 +36,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux-x64
-            cuda_arch: 89
+            cuda_arch: 86
           - os: windows-2022
             platform: windows-x64
-            cuda_arch: 89
+            cuda_arch: 86
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     defaults:
@@ -62,19 +62,23 @@ jobs:
           python-version: "3.12"
 
       # the archive ships pyproject.toml and uv.lock, not an environment: the user's `uv sync` makes it;
-      # nor the build machine's CUDA folder as a RUNPATH: the user's loader finds cuBLAS
+      # nor the build machine's CUDA folder as a RUNPATH: the user's loader finds cuBLAS.
+      # ccache is Linux-only: the launchers go in only where ccache is on PATH.
       - name: Configure
-        run: >
-          cmake -S . -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_TESTING=OFF
-          -DBASALT_MODELS=all
-          -DBASALT_PYTHON_ENV=OFF
-          -DBASALT_CUDA_RUNPATH=OFF
-          -DCMAKE_CUDA_ARCHITECTURES=${{ matrix.cuda_arch }}
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
+        run: |
+          launchers=()
+          if [ "$RUNNER_OS" = "Linux" ] && command -v ccache >/dev/null 2>&1; then
+            launchers=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+                       -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DBASALT_MODELS=all \
+            -DBASALT_PYTHON_ENV=OFF \
+            -DBASALT_CUDA_RUNPATH=OFF \
+            -DCMAKE_CUDA_ARCHITECTURES=${{ matrix.cuda_arch }} \
+            "${launchers[@]}"
 
       - name: Build
         run: cmake --build build -j "$(nproc)"
