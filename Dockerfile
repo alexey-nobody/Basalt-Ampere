@@ -6,9 +6,9 @@
 # Build from the repository root:
 #   docker build -t basalt .
 #
-# The host needs an NVIDIA Blackwell GPU (compute capability 12.0) and a driver
+# The host needs an NVIDIA Ampere GPU (compute capability 8.6) and a driver
 # of the R580 branch or newer. The GPU reaches the container through the NVIDIA
-# container runtime. Building needs no GPU: the engine is compiled for sm_120
+# container runtime. Building needs no GPU: the engine is compiled for sm_86
 # with no device present, and nothing runs CUDA during the build.
 #
 # The tree inside the image is a release archive's, with the venv already
@@ -36,7 +36,7 @@ ARG CUDA_TAG=13.4.3
 # ------------------------------------------------------------------ build stage
 FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
-ARG CUDA_ARCH=89
+ARG CUDA_ARCH=86
 # Models built into the image (cmake -DBASALT_MODELS): "all" builds every model; a semicolon list of
 # architecture ids from BASALT_BUILTIN_MODELS (see cmake/models.cmake) builds only those, for hosts that serve a subset.
 ARG BASALT_MODELS=all

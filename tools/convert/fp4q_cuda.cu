@@ -2,8 +2,8 @@
 // One thread per 16-value group, the same arithmetic in the same order as the numpy reference (float32, no fused
 // multiply-add, the 16 squared errors summed as numpy's pairwise sum does), so the output is bit-identical to it.
 // Build from tools/convert/:
-//   Linux:   nvcc -O3 -fmad=false -arch=sm_120 -I../../include -Xcompiler -fPIC --shared -o libfp4q_cuda.so fp4q_cuda.cu
-//   Windows: nvcc -O3 -fmad=false -arch=sm_120 -I../../include --shared -o fp4q_cuda.dll fp4q_cuda.cu
+//   Linux:   nvcc -O3 -fmad=false -arch=sm_86 -I../../include -Xcompiler -fPIC --shared -o libfp4q_cuda.so fp4q_cuda.cu
+//   Windows: nvcc -O3 -fmad=false -arch=sm_86 -I../../include --shared -o fp4q_cuda.dll fp4q_cuda.cu
 #include "basalt/platform/export.hpp"
 
 #include <cuda_runtime.h>
