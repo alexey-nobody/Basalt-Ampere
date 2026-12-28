@@ -273,6 +273,13 @@ target_include_directories(chunk_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/i
 target_link_libraries(chunk_plan_test PRIVATE warnings)
 basalt_cpu_test(NAME chunk_plan_test COMMAND chunk_plan_test)
 set_tests_properties(chunk_plan_test PROPERTIES TIMEOUT 60)
+# the software E4M3 -> f16 scale conversions of the sm_86 fp4 prefill fallbacks (fp4_dense_ada.cuh,
+# moe_fp4_ada.cuh): all 256 bytes against the sm_89 hw path's semantics, and the test's expected bodies
+# tied to the header bodies (CPU only)
+add_executable(e4m3_sw_bytes_test tests/prefill/e4m3_sw_bytes_test.cpp)
+target_link_libraries(e4m3_sw_bytes_test PRIVATE warnings)
+basalt_cpu_test(NAME e4m3_sw_bytes_test COMMAND e4m3_sw_bytes_test ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(e4m3_sw_bytes_test PROPERTIES TIMEOUT 30)
 
 # the start-up picks for settings left out: the rules and the printed line (CPU only)
 add_executable(image_loan_test tests/program/image_loan_test.cpp)
