@@ -38,8 +38,7 @@ __device__ __forceinline__ uint32_t e2m1_f16_bits(uint32_t q) {
 /// one E4M3 byte as exact f16 bits (port: dunkman ampere-sm86; software fallback for sm_80/sm_86 without hardware FP8 cvt)
 __device__ __forceinline__ uint32_t ue4m3_byte_f16_sw(uint32_t b) {
     const uint32_t a = b & 0x7Fu;  // unsigned E4M3: the sign bit is never set; masked to match the hw path
-    if (a == 0u) return 0u;
-    if (a == 0x7Fu) return 0x7e00u;  // E4M3 NaN -> f16 NaN
+    if (a == 0u || a == 0x7Fu) return 0u;  // 0x7F's E4M3 NaN becomes 0, as the hw path's max.f16x2 with 0
     const uint32_t e = a >> 3, m = a & 7u;
     if (e == 0u) {  // subnormal: m * 2^-9, exact in f16
         const uint32_t p = 31u - __clz(m);

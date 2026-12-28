@@ -15,18 +15,18 @@ struct AdaParams {
 };
 
 __device__ __forceinline__ uint32_t ada_su(const void* p) { return (uint32_t) __cvta_generic_to_shared(p); }
-/// one E4M3 byte as exact f16 bits (port: dunkman ampere-sm86; software fallback for sm_80/sm_86 without hardware FP8 cvt)
+/// one UE4M3 scale byte as exact f16 bits (port: dunkman ampere-sm86; software fallback for sm_80/sm_86 without
+/// hardware FP8 cvt). Bit 7 is dropped (abs) and 0x7F's E4M3 NaN becomes 0, matching the sm_89 hw path's
+/// `and 0x7FFF7FFF; max.f16x2` with 0 (max takes the other operand of a NaN) and expert_tile.cuh's ue4m3_f16x2.
 __device__ __forceinline__ uint32_t ada_e4m3_byte_f16_sw(uint32_t b) {
-    const uint32_t s = (b & 0x80u) << 8;
     const uint32_t a = b & 0x7Fu;
-    if (a == 0u) return s;
-    if (a == 0x7Fu) return s | 0x7e00u;  // E4M3 NaN -> f16 NaN
+    if (a == 0u || a == 0x7Fu) return 0u;
     const uint32_t e = a >> 3, m = a & 7u;
     if (e == 0u) {  // subnormal: m * 2^-9, exact in f16
         const uint32_t p = 31u - __clz(m);
-        return s | ((6u + p) << 10) | ((m - (1u << p)) << (10 - p));
+        return ((6u + p) << 10) | ((m - (1u << p)) << (10 - p));
     }
-    return s | ((e + 8u) << 10) | (m << 7);
+    return ((e + 8u) << 10) | (m << 7);
 }
 __device__ __forceinline__ uint32_t ada_ue4m3_f16x2(uint32_t sb) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
