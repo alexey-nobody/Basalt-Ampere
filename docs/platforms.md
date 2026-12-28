@@ -24,10 +24,7 @@ environment and installs a Python 3.12-3.14 where there is none.
 
 ## Release archives
 
-The fork publishes no release archives of its own yet: build from source ([building](building.md)). An archive, when one
-appears, carries `bin/` (`basalt`, `basalt-bench`, `basalt-device`, `basalt-vision`), `serve/`, `tools/` (what the server
-imports), `data/`, `docs/`, `pyproject.toml`, `uv.lock` and the licences, and holds no CUDA libraries and no Python
-environment. The needs below apply to a source build the same way:
+Release archives are on [GitHub releases](https://github.com/alexey-nobody/Basalt-Ampere/releases) (the latest: [v0.10.0-ampere.2](https://github.com/alexey-nobody/Basalt-Ampere/releases/tag/v0.10.0-ampere.2)), or build from source ([building](building.md)). An archive carries `bin/` (`basalt`, `basalt-bench`, `basalt-device`, `basalt-vision`), `serve/`, `tools/` (what the server imports), `data/` (the expert profiles, draft vocabularies and bench fixtures), `docs/`, `pyproject.toml`, `uv.lock`, the licences and the README, and holds no CUDA libraries and no Python environment: `uv sync` in the unpacked folder makes it. The needs below apply to an archive the same way:
 
 - An NVIDIA driver of the R580 branch or newer: CUDA 13's Linux minimum is 580.95.05; NVIDIA publishes no Windows minimum
   since 13.0, so use a current driver there. On Linux, 615 builds before 615.71.09 make every reply loop endlessly: if
@@ -61,7 +58,7 @@ reads the tree's `data/bench`.
 
 `Dockerfile` builds the engine, the server and the server's venv into one image on a CUDA 13 base: the source tree laid out
 like a release archive, with the venv and FFmpeg runtime libraries already installed. Building it needs no GPU. The image's
-default build architecture is `sm_89` (`ARG CUDA_ARCH`); for the fork's Ampere target build with `--build-arg CUDA_ARCH=86`.
+default build architecture is `sm_86` (`ARG CUDA_ARCH`); `--build-arg CUDA_ARCH=…` overrides it.
 
 ```sh
 docker build --build-arg CUDA_ARCH=86 -t basalt .
