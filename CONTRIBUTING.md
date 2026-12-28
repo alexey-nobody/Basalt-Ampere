@@ -1,10 +1,10 @@
-# Contributing to Basalt-Ada
+# Contributing to Basalt-Ampere
 
-Basalt-Ada targets NVIDIA Ada Lovelace (`sm_89`) on Linux and Windows x64. Configure builds with `-DCMAKE_CUDA_ARCHITECTURES=89`.
+Basalt-Ampere is this repository's fork of Basalt, targeting NVIDIA Ampere (`sm_86`, RTX 30-series) on Linux and Windows x64; its inherited base is Basalt-Ada (`sm_89`). Configure builds with `-DCMAKE_CUDA_ARCHITECTURES=86`.
 
 ## Scope
 
-- **CUDA on Ada only for the main GPU.** Every GPU computing model layers must target `sm_89`. The optional `-DPEER_AMPERE=ON` enables Ampere peer expert tiers only. CPU fallback is allowed for work such as RAM experts or `--vision cpu`. Other main GPU targets, non-CUDA backends and CPU-only inference are out of scope.
+- **CUDA on Ampere `sm_86` for the main GPU.** This fork targets `sm_86`: every GPU computing model layer targets the fork's build capability, and builds pass `-DCMAKE_CUDA_ARCHITECTURES=86`. The optional `-DPEER_AMPERE=ON` (sm_86 / sm_80) and `-DPEER_ADA=ON` (sm_89) compile expert-tier peer kernels only, off by default. CPU fallback is allowed for work such as RAM experts or `--vision cpu`. Other main GPU targets, non-CUDA backends and CPU-only inference are out of scope.
 - **Support Linux and Windows x64.** Check platform-specific changes on the affected platform. Label Windows-only issues with `windows`.
 - **Engine code is platform-neutral.** No OS or compiler names and no raw OS calls outside the platform layer; a missing seam is added there with a Linux and a Windows body. See [platforms](docs/platforms.md).
 - **Engine log lines carry their level.** A line to stderr goes through `include/basalt/log.hpp` (`basalt::log::info`, `warn` or `error`), which writes `basalt <area>: [warning: |error: ]<text>`; the server and the terminal read the level from that marker and never from the words. A warning is a fallback or a lost function, an error is a failure or a refusal, everything else is info. `tools/check_stderr_logging.sh` fails when engine code names stderr anywhere else. Lines are terse facts (what was decided, its value, at most the flag to change it), and the text of lines the server parses does not change.
@@ -66,9 +66,9 @@ Basalt-Ada targets NVIDIA Ada Lovelace (`sm_89`) on Linux and Windows x64. Confi
   1. Run `basalt-bench --community --model PACK --submitter YourName`. It writes the row to its own file under `docs/community/runs/` ([building](docs/building.md)).
   2. Review the file. After a hand edit, format and check it with `python3 tools/check_benchmarks.py --fix docs/community`.
   3. Commit the new or changed file.
-  4. Open a pull request; the `community` workflow runs the same check.
+  4. Open a pull request.
   5. Once merged, the row appears on the [runs page](https://basaltllm.com/community/).
-- Test on an Ada Lovelace GPU (`sm_89`) and report the model, quantization, GPU power limit and expert placement.
+- Test on an Ampere GPU (`sm_86`) and report the model, quantization, GPU power limit and expert placement.
 - A few hours of remote access to a machine speeds up development.
 - Or sponsor the project through GitHub Sponsors (the repository's Sponsor button): it pays for tokens for agentic development and for time on different hardware to test on.
 

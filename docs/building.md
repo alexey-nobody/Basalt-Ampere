@@ -1,8 +1,8 @@
 # Building and testing
 
 `cmake --workflow --preset release` configures `build/` and builds every model into `bin/` and the server's Python
-environment into `.venv` (the [README](../README.md)'s quick start). The rest of this page is for builds of your own:
-some models, the tests, another generator. Windows: [platforms](platforms.md).
+environment into `.venv`; the [README](../README.md) quick start configures by hand instead. The rest of this page is for
+builds of your own: some models, the tests, another generator. Windows: [platforms](platforms.md).
 
 ## What a build needs
 
@@ -19,6 +19,16 @@ where to get it:
 
 `CMakePresets.json` needs CMake 3.30 or newer (it picks the host's preset file under `cmake/presets/`); a configure by hand
 needs 3.24.
+
+## The GPU architecture
+
+`CMAKE_CUDA_ARCHITECTURES` names the one GPU compute capability the build compiles for. This fork targets NVIDIA Ampere
+(`sm_86`), and the release presets (`cmake/presets/Linux.json` and `cmake/presets/Windows.json`) pin it to `86`. A configure
+by hand that names no architecture keeps the default 120 (x86-64) or 121 (Arm64) (`cmake/target_arch.cmake`), so pass
+`-DCMAKE_CUDA_ARCHITECTURES=86` there explicitly, or the build silently compiles sm_120 cubins the fork's cards cannot run.
+The configure accepts 86 (Ampere), 89 (Ada Lovelace), 120 (discrete Blackwell) or 121 (integrated Blackwell), one per build,
+and names the valid ones otherwise. Peer-arch expert-tier kernels compile separately in the optional `-DPEER_AMPERE=ON`
+(sm_86 / sm_80) and `-DPEER_ADA=ON` (sm_89) builds, both off by default ([multi-GPU](architecture/multi-gpu.md)).
 
 ## The server's Python environment
 
@@ -66,7 +76,7 @@ cmake --build --preset release
 By hand (on Windows from a Developer prompt, [platforms](platforms.md#building-on-windows)):
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86
 cmake --build build
 ```
 

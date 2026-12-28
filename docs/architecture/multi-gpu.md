@@ -41,24 +41,25 @@ gpu 0,1: GPU 0 is listed twice
 gpu-mode "auto": expected peer, split or tensor
 gpu-mode peer: gpu names one card (gpu "0"); a mode needs two or more
 gpu-share: gpu names one card (gpu "0"); shares need two or more
-gpu-mode split: Hy4-flash does not run it; it runs peer
+gpu-mode split: GLM-5.3-Flash does not run it; it runs peer
 gpu-mode tensor: Qwen3.8-27B does not run it (not built); it runs peer or split
 gpu-mode peer: Hy4-flash takes at most 4 cards (the main card and 3 peers); gpu names 5
-gpu-mode peer: GPU 1 (RTX 5060 Ti) would hold nothing: ...; use gpu 0
-gpu-mode split: GPU 1 (RTX 5060 Ti) would hold nothing: its share ...
-gpu 1,0: GPU 1 (RTX 4060 Ti) is sm_89; the main card must be sm_120
+gpu-mode peer: GPU 1 (RTX 3060) would hold nothing: ...; use gpu 0
+gpu-mode split: GPU 1 (RTX 3060) would hold nothing: its share ...
+gpu 1,0: GPU 1 (RTX 4060 Ti) is sm_89; the main card must be sm_86
 ```
 
-- The main card must be sm_120. Split and tensor need every card sm_120. Peer also takes an sm_89 card in a `-DPEER_ADA=ON` build,
-  or an sm_86 or sm_80 card in a `-DPEER_AMPERE=ON` build, and only for a model whose `GpuModes::peer_ada` is true (its peer
-  kernels are among those that build compiles for the older card).
-- The `--vision` sidecar may be an older card too, in a build whose encoder is compiled for it: like the peer, it runs no model
-  layers, so the main card and every split and tensor card stay sm_120.
+- The main card must be this build's compute capability — this fork builds with `-DCMAKE_CUDA_ARCHITECTURES=86`, so an sm_86
+  card (RTX 30-series). Split and tensor need every card that capability. Peer also takes a card of another capability in a
+  `-DPEER_ADA=ON` build (sm_89) or a `-DPEER_AMPERE=ON` build (sm_86 / sm_80), and only for a model whose
+  `GpuModes::peer_ada` is true (its peer kernels are among those that build compiles).
+- The `--vision` sidecar may be another card too, in a build whose encoder is compiled for it: like the peer, it runs no model
+  layers, so the main card and every split and tensor card stay at the build's capability.
 - A part that still does not fit its card is refused with its numbers (what it needs, what is free) and the settings to lower
   (`gpu-share`, `max-context` or `max-running`). A split cut that already fits is the share of every byte. Without `gpu-share`, one
   that does not fit moves layers onto a card with room before that. A peer that would hold nothing is refused, with `use gpu 0`.
 - A visible card `gpu` does not name is no error: when `gpu` is unset every model warns once at start, in the CLI, the server and
-  the bench: `GPU 1 (RTX 5060 Ti) unused; to use more cards set gpu (0,1 or all) and gpu-mode`.
+  the bench: `GPU 1 (RTX 3060) unused; to use more cards set gpu (0,1 or all) and gpu-mode`.
 - In the config `gpu` and `gpu-share` may be a number, a list or a string; the server forwards `--gpu-mode` and `--gpu-share`
   beside a `--gpu` narrowed to the chosen cards (`CUDA_VISIBLE_DEVICES` is set to them before any CUDA call, so inside the
   engine the main card is CUDA device 0).
@@ -184,7 +185,7 @@ The most cards each mode takes, from each adapter's `gpu_modes()`. A model also 
 | GLM-5.3-Flash | 2 cards: experts by layer block, computed in every expert block; no prompt share | refused | refused |
 | Mistral 5 Nano | 6 cards: experts by layer block | refused | refused |
 
-`peer_ada` is set for Flash-Next and GLM-5.3-Flash. The block-deal models (DeepSeek, Hy4, ERNIE, GLM, Mistral 5) share `core::ExpertTier`,
+`peer_ada` is set for Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, Hy4-flash, GLM-5.3-Flash and Mistral 5 Nano. The block-deal models (DeepSeek, Hy4, ERNIE, GLM, Mistral 5) share `core::ExpertTier`,
 which is their `PeerHooks`. Flash-Next's peer is `TierPeers` and its split `LayerSplit` (`src/models/qwen4exp/load`); the 27B's `Loaded`
 and Inkling's `InklingModel` derive both hooks.
 
@@ -241,7 +242,8 @@ KLD, not a bug.
 
 ## Adding a mode to a model
 
-1. State `gpu_modes()` (the most cards per mode, 0 for a mode it lacks; `peer_ada` only if the peer kernels are built for sm_89).
+1. State `gpu_modes()` (the most cards per mode, 0 for a mode it lacks; `peer_ada` only if the model's peer kernels are
+   among those `-DPEER_ADA=ON` / `-DPEER_AMPERE=ON` compile for another card).
 2. Derive the hooks of the mode and write the contract above; keep what a card computes in the model, leave the deal, cut,
    shares, refusals and start line to the shared layer. If another model already deals the same thing, reuse its driver input
    (`Blocks` or `Experts`) rather than a new deal.
