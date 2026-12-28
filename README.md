@@ -17,7 +17,8 @@ Fork issues and pull requests: [alexey-nobody/Basalt-Ampere](https://github.com/
 - An NVIDIA driver of the R580 branch or newer, and the CUDA 13 toolkit (or its cuBLAS package): Basalt loads cuBLAS at run time.
 - To build: CMake 3.30+ with Ninja and GCC 13+ on Linux, or Visual Studio 2022+ with its C++ workload on Windows.
 - Enough system RAM for the experts that do not fit in VRAM.
-- The fork publishes no release archives of its own yet: build from source ([platforms](docs/platforms.md#release-archives)). On Linux, a source build needs GCC 13+ and CMake 3.24+; Ubuntu 22.04 (GCC 11.4, CMake 3.22) ships neither, so raise the toolchain first.
+- Release archives are on [GitHub releases](https://github.com/alexey-nobody/Basalt-Ampere/releases) (the latest
+  `v0.10.0-ampere.2`), or build from source ([platforms](docs/platforms.md#release-archives)). On Linux, a source build needs GCC 13+ and CMake 3.24+; Ubuntu 22.04 (GCC 11.4, CMake 3.22) ships neither, so raise the toolchain first.
 - Windows builds using the dynamic MSVC runtime need the
   [Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
   for the build's architecture. Without it, even `basalt.exe doctor` can exit silently with `0xC0000135`.
@@ -25,7 +26,7 @@ Fork issues and pull requests: [alexey-nobody/Basalt-Ampere](https://github.com/
 
 ## Quick start
 
-The fork publishes no release archives of its own yet: build from source, which also makes `.venv` (and fetches uv when it is not installed):
+Take a release archive ([v0.10.0-ampere.2](https://github.com/alexey-nobody/Basalt-Ampere/releases/tag/v0.10.0-ampere.2)) or build from source, which also makes `.venv` (and fetches uv when it is not installed):
 
 ```sh
 git clone https://github.com/alexey-nobody/Basalt-Ampere && cd Basalt-Ampere

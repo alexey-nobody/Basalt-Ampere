@@ -28,8 +28,8 @@ two cases:
   the library is absent or no GPU answers. Build from `tools/convert/`:
 
   ```sh
-  nvcc -O3 -fmad=false -arch=sm_120 -I../../include -Xcompiler -fPIC --shared -o libfp4q_cuda.so fp4q_cuda.cu   # Linux
-  nvcc -O3 -fmad=false -arch=sm_120 -I../../include --shared -o fp4q_cuda.dll fp4q_cuda.cu                      # Windows
+  nvcc -O3 -fmad=false -arch=sm_86 -I../../include -Xcompiler -fPIC --shared -o libfp4q_cuda.so fp4q_cuda.cu   # Linux
+  nvcc -O3 -fmad=false -arch=sm_86 -I../../include --shared -o fp4q_cuda.dll fp4q_cuda.cu                      # Windows
   ```
 
 ## Building one
